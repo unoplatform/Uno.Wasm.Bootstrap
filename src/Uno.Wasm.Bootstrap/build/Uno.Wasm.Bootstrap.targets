@@ -243,14 +243,20 @@
 			<!-- Dedup compatibility -->
 			<WasmDedup Condition=" '$(WasmShellEnableAOTDeduplication)' != '' ">$(WasmShellEnableAOTDeduplication)</WasmDedup>
 
-			<!-- Linker performance compatibility -->
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'None' ">-O0</WasmLinkOptimizationFlag>
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Leve1' ">-O1</WasmLinkOptimizationFlag>
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level2' ">-O2</WasmLinkOptimizationFlag>
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level3' ">-O3</WasmLinkOptimizationFlag>
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Maximum' ">-Oz</WasmLinkOptimizationFlag>
+			<!--
+				Linker performance compatibility. The SDK overwrites WasmLinkOptimizationFlag with
+				EmccLinkOptimizationFlag when it prepares the native build, so the level is passed through the latter.
+			-->
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'None' ">-O0</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level1' ">-O1</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level2' ">-O2</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level3' ">-O3</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Maximum' ">-Oz</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(_UnoEmccLinkOptimizationFlag)' == '' ">$(WasmShellEmccLinkOptimizationLevel)</_UnoEmccLinkOptimizationFlag>
 
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimization)' == 'false' ">-O0</WasmLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimization)' == 'false' ">-O0</_UnoEmccLinkOptimizationFlag>
+
+			<EmccLinkOptimizationFlag Condition=" '$(EmccLinkOptimizationFlag)' == '' AND '$(_UnoEmccLinkOptimizationFlag)' != '' ">$(_UnoEmccLinkOptimizationFlag)</EmccLinkOptimizationFlag>
 
 			<!-- Profiled AOT Compat -->
 			<WasmAotProfilePath Condition="@(WasmShellEnableAotProfile->Count()) > 0" >@(WasmShellEnableAotProfile)</WasmAotProfilePath>

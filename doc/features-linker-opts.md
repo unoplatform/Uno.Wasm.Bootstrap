@@ -16,7 +16,7 @@ To control those optimizations, use the following msbuild property:
 </PropertyGroup>
 ```
 
-This flag is automatically set to `false` when running in a configuration named `Debug`.
+When this property is not set, the .NET SDK default applies: `-O2` in the `Release` configuration, and the emcc compile optimization level otherwise (`-O1` in `Debug`).
 
 The optimization level can be adjusted with the following:
 
@@ -35,4 +35,6 @@ Allowed values are:
 - `Maximum` (`-Oz`)
 - Any other value will be passed onto emscripten without modifications
 
-The default value is `Level3`.
+When this property is not set, the .NET SDK default applies (`-O2` in the `Release` configuration).
+
+Both properties are applied through the .NET SDK's `EmccLinkOptimizationFlag` property. If the project sets `EmccLinkOptimizationFlag` itself, that value is kept.
