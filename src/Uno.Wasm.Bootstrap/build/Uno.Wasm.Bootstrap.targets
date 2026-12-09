@@ -243,14 +243,20 @@
 			<!-- Dedup compatibility -->
 			<WasmDedup Condition=" '$(WasmShellEnableAOTDeduplication)' != '' ">$(WasmShellEnableAOTDeduplication)</WasmDedup>
 
-			<!-- Linker performance compatibility -->
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'None' ">-O0</WasmLinkOptimizationFlag>
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Leve1' ">-O1</WasmLinkOptimizationFlag>
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level2' ">-O2</WasmLinkOptimizationFlag>
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level3' ">-O3</WasmLinkOptimizationFlag>
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Maximum' ">-Oz</WasmLinkOptimizationFlag>
+			<!--
+				Linker performance compatibility. The SDK overwrites WasmLinkOptimizationFlag with
+				EmccLinkOptimizationFlag when it prepares the native build, so the level is passed through the latter.
+			-->
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'None' ">-O0</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level1' ">-O1</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level2' ">-O2</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Level3' ">-O3</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimizationLevel)' == 'Maximum' ">-Oz</_UnoEmccLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(_UnoEmccLinkOptimizationFlag)' == '' ">$(WasmShellEmccLinkOptimizationLevel)</_UnoEmccLinkOptimizationFlag>
 
-			<WasmLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimization)' == 'false' ">-O0</WasmLinkOptimizationFlag>
+			<_UnoEmccLinkOptimizationFlag Condition=" '$(WasmShellEmccLinkOptimization)' == 'false' ">-O0</_UnoEmccLinkOptimizationFlag>
+
+			<EmccLinkOptimizationFlag Condition=" '$(EmccLinkOptimizationFlag)' == '' AND '$(_UnoEmccLinkOptimizationFlag)' != '' ">$(_UnoEmccLinkOptimizationFlag)</EmccLinkOptimizationFlag>
 
 			<!-- Profiled AOT Compat -->
 			<WasmAotProfilePath Condition="@(WasmShellEnableAotProfile->Count()) > 0" >@(WasmShellEnableAotProfile)</WasmAotProfilePath>
@@ -1097,22 +1103,28 @@
 
 		<PropertyGroup>
 			<_UnoWorkerTargetFramework>@(_UnoWorkerTfmItems)</_UnoWorkerTargetFramework>
+
+			<!-- The Microsoft.NET.Sdk.WebAssembly publishes wwwroot/ to
+			     bin/<Config>/<TFM>/publish/wwwroot/ regardless of the transient
+			     $(PublishDir) value (which the SDK rewrites to a RID-prefixed
+			     intermediate path during evaluation). A custom <PublishDir>/
+			     <OutputPath> on the worker is not supported — the existence check
+			     below makes that an explicit error rather than a silent skip. -->
+			<_UnoWorkerPublishWwwroot>$(_UnoWorkerProjectDir)/bin/$(Configuration)/$(_UnoWorkerTargetFramework)/publish/wwwroot/</_UnoWorkerPublishWwwroot>
 		</PropertyGroup>
+
+		<!-- Files of an earlier worker publish stay in that folder. Remove its
+		     _framework/ so that only this publish's files are copied: a
+		     dotnet.<hash>.js left by a publish with other settings (e.g. another
+		     emcc link optimization level) would otherwise trip UNOWA0011 below. -->
+		<RemoveDir Directories="$(_UnoWorkerPublishWwwroot)_framework" />
 
 		<MSBuild Projects="$(_UnoWorkerProjectFullPath)"
 				 Targets="Restore;Publish"
 				 Properties="Configuration=$(Configuration);_UnoIsNestedWorkerPublish=true"
 				 RemoveProperties="PublishDir;OutputPath;BaseOutputPath;IntermediateOutputPath;BaseIntermediateOutputPath" />
 
-		<!-- The Microsoft.NET.Sdk.WebAssembly publishes wwwroot/ to
-		     bin/<Config>/<TFM>/publish/wwwroot/ regardless of the transient
-		     $(PublishDir) value (which the SDK rewrites to a RID-prefixed
-		     intermediate path during evaluation). A custom <PublishDir>/
-		     <OutputPath> on the worker is not supported — the existence check
-		     below makes that an explicit error rather than a silent skip. -->
 		<PropertyGroup>
-			<_UnoWorkerPublishWwwroot>$(_UnoWorkerProjectDir)/bin/$(Configuration)/$(_UnoWorkerTargetFramework)/publish/wwwroot/</_UnoWorkerPublishWwwroot>
-
 			<!-- Destination root inside the host's published wwwroot. The
 			     worker is placed under the host's hashed package folder
 			     (computed during the host's build by ShellTask and exposed
@@ -1129,6 +1141,15 @@
 		<ItemGroup>
 			<_UnoWorkerFrameworkFiles Include="$(_UnoWorkerPublishWwwroot)_framework/**/*" />
 		</ItemGroup>
+
+		<!-- Same for a host publish directory that wasn't cleaned: drop the
+		     worker dotnet.<hash>.js of an earlier publish before copying. -->
+		<ItemGroup>
+			<_UnoWorkerStaleDotnetJs Include="$(_UnoWorkerDestRoot)/_framework/dotnet.*.js"
+				Exclude="$(_UnoWorkerDestRoot)/_framework/dotnet.native.*.js;$(_UnoWorkerDestRoot)/_framework/dotnet.runtime.*.js;$(_UnoWorkerDestRoot)/_framework/dotnet.native.js;$(_UnoWorkerDestRoot)/_framework/dotnet.runtime.js" />
+		</ItemGroup>
+
+		<Delete Files="@(_UnoWorkerStaleDotnetJs)" />
 
 		<Copy SourceFiles="@(_UnoWorkerFrameworkFiles)"
 			  DestinationFiles="@(_UnoWorkerFrameworkFiles->'$(_UnoWorkerDestRoot)/_framework/%(RecursiveDir)%(Filename)%(Extension)')" />
