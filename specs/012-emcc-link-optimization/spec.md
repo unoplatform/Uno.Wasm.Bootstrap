@@ -41,6 +41,7 @@ This specification routes both properties through `EmccLinkOptimizationFlag`, wh
 - Projects that set `WasmShellEmccLinkOptimizationLevel` were previously linked at `-O2` regardless of the value. After this change they get the level they asked for, which can change link time and binary size.
 - The SDK also uses `WasmLinkOptimizationFlag`, derived from `EmccLinkOptimizationFlag`, when compiling AOT bitcode. The configured level therefore applies to that step as well, as the SDK intends.
 - Applications that do not build natively never run the emcc link step, and the properties have no effect.
+- Publishing again with another level produces a different `dotnet.<hash>.js`. For a WebWorker project, the host's publish removes the worker's files of the earlier publish so that only the current `dotnet.<hash>.js` is copied (see `specs/003-webworker-mode`, FR-8a).
 
 ## Validation
 
