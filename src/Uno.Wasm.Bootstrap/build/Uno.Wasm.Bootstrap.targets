@@ -15,6 +15,7 @@
 		<WasmEnableThreads Condition=" '$(WasmShellEnableThreads)' == 'true' ">true</WasmEnableThreads>
 
 		<WasmShellMode Condition="'$(WasmShellMode)'==''">browser</WasmShellMode>
+		<WasmShellEnableServiceWorker Condition="'$(WasmShellEnableServiceWorker)'==''">true</WasmShellEnableServiceWorker>
 		<WasmShellWorkerFileName Condition="'$(WasmShellWorkerFileName)'==''">worker.js</WasmShellWorkerFileName>
 
 		<!--
@@ -440,6 +441,7 @@
 			ContentExtensionsToExclude="$(WasmShellContentExtensionsToExclude)"
 			CSPConfiguration="$(WasmShellCSPConfiguration)"
 			PWAPrecacheExclude="$(WasmShellPWAPrecacheExclude)"
+			EnableServiceWorker="$(WasmShellEnableServiceWorker)"
 			CurrentProjectPath="$(MSBuildProjectDirectory)"
 			EmbeddedResources="@(EmbeddedResource)"
 			EmccExportedRuntimeMethod="@(EmccExportedRuntimeMethod)"
