@@ -104,6 +104,11 @@ namespace Uno.Wasm.Bootstrap
 		/// </summary>
 		public string PWAPrecacheExclude { get; set; } = "";
 
+		/// <summary>
+		/// When false, the service worker isn't registered even with a PWA manifest; the manifest is still published.
+		/// </summary>
+		public bool EnableServiceWorker { get; set; } = true;
+
 		public bool Optimize { get; set; }
 
 		public bool EnableTracing { get; set; }
@@ -574,7 +579,7 @@ namespace Uno.Wasm.Bootstrap
 
 				var config = new StringBuilder();
 
-				var enablePWA = !string.IsNullOrEmpty(PWAManifestFile);
+				var enablePWA = !string.IsNullOrEmpty(PWAManifestFile) && EnableServiceWorker;
 
 				// Get the fingerprinted dotnet.js filename from the .NET SDK output
 				var dotnetJsFileName = "dotnet.js";

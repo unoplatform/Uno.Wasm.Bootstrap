@@ -1090,14 +1090,29 @@ namespace Uno.WebAssembly.Bootstrap {
 			if (typeof window === 'object' /* ENVIRONMENT_IS_WEB */) {
 
 				if (this._unoConfig.enable_pwa && 'serviceWorker' in navigator) {
-					if (navigator.serviceWorker.controller) {
+					// The app runs without offline support where the host doesn't allow a service worker
+					// (a sandboxed iframe, a webview, a file:// page): say so, without failing or an unhandled rejection
+					const reportFailure = (error: any) => console.warn(
+						`[Bootstrap] The service worker could not be registered, the app runs without offline support (${error}). ` +
+						"Set WasmShellEnableServiceWorker to false to skip the registration.");
+
+					let serviceWorker: ServiceWorkerContainer;
+					try {
+						// Throws in an opaque origin, such as a sandboxed iframe
+						serviceWorker = navigator.serviceWorker;
+					} catch (error) {
+						reportFailure(error);
+						return;
+					}
+
+					if (serviceWorker.controller) {
 						console.debug("Active service worker found, skipping register");
 					} else {
 						const _webAppBasePath = this._unoConfig.environmentVariables["UNO_BOOTSTRAP_WEBAPP_BASE_PATH"];
 
 						console.debug(`Registering service worker for ${_webAppBasePath}`);
 
-						navigator.serviceWorker
+						serviceWorker
 							.register(
 								`${_webAppBasePath}service-worker.js`, {
 								scope: _webAppBasePath,
@@ -1107,11 +1122,11 @@ namespace Uno.WebAssembly.Bootstrap {
 							})
 							.then(function () {
 								console.debug('Service Worker Registered');
-							});
+							}, reportFailure);
 					}
 
 					// Lets the worker cache the remaining offline files, or resume when a previous visit was cut short
-					navigator.serviceWorker.ready.then(registration => registration.active?.postMessage("uno-precache"));
+					serviceWorker.ready.then(registration => registration.active?.postMessage("uno-precache"));
 				}
 			}
 		}
