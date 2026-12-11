@@ -728,6 +728,11 @@ namespace Uno.WebAssembly.Bootstrap {
 		}
 
 		private reportDownloadResourceProgress(resourcesLoaded: number, totalResources: number) {
+			// The loader markup is optional in a custom index.html
+			if (!this.progress) {
+				return;
+			}
+
 			this.progress.max = 100;
 			const now = Date.now();
 
@@ -837,12 +842,15 @@ namespace Uno.WebAssembly.Bootstrap {
 		}
 
 		private initProgress() {
-			this.loader = this.body.querySelector(".uno-loader");
+			// The loader and its parts are optional: a custom index.html may leave them out
+			this.loader = this.body?.querySelector(".uno-loader");
 
 			if (this.loader) {
 				this.loader.id = "loading";
 				const progress = this.loader.querySelector("progress");
-				(<any>progress).value = ""; // indeterminate
+				if (progress) {
+					(<any>progress).value = ""; // indeterminate
+				}
 				this.progress = progress;
 
 				this.bodyObserver = new MutationObserver(() => {
@@ -866,6 +874,9 @@ namespace Uno.WebAssembly.Bootstrap {
 			}
 
 			const configLoader = () => {
+				if (!this.loader) {
+					return;
+				}
 				if (manifest && manifest.lightThemeBackgroundColor) {
 					this.loader.style.setProperty("--light-theme-bg-color", manifest.lightThemeBackgroundColor);
 				}
