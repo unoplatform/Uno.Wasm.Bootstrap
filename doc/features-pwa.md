@@ -39,6 +39,18 @@ Large files that are not always needed, like font families, can be left out of t
 
 `*` matches within a path segment and `**` across segments.
 
+### Turning the service worker off
+
+Some hosts don't allow a service worker: a sandboxed iframe (without `allow-same-origin`), a page opened from a file or a custom scheme (such as a webview), or an iframe on another origin when the browser blocks third-party storage. The registration fails there, the app runs without offline support and the bootstrapper logs a warning. To keep the manifest but never register the service worker, set (the default is `true`):
+
+```xml
+<PropertyGroup>
+    <WasmShellEnableServiceWorker>false</WasmShellEnableServiceWorker>
+</PropertyGroup>
+```
+
+The manifest link and the manifest are still published, and so is `service-worker.js`, as in builds without a manifest; only the registration is skipped. A service worker that an earlier deployment registered in a visitor's browser stays installed until it is unregistered: it keeps handling the app's requests and updating itself from each new deployment. To remove it, unregister it from the app, for example with `navigator.serviceWorker.getRegistrations().then(r => r.forEach(x => x.unregister()))`; the page is no longer controlled by it from the next load.
+
 ## Support for Subresource Integrity
 
 By default, the _msbuild task_ will calculate a hash for binary files in your project and will use the [Subresource Integrity](https://www.w3.org/TR/SRI/)
