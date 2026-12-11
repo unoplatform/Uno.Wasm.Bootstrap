@@ -109,7 +109,7 @@ And the progress bar should complete within 5% of the actual loading completion
 
 **FR-7**: The progress system SHALL complete progress indication (reach 100%) when the WebAssembly application initialization is fully complete.
 
-**FR-8**: When debug logging is enabled (`MonoConfig.debugLevel > 0`), the progress system SHALL output detailed progress calculations including estimated totals, velocity metrics, and target adjustments to assist developers in diagnosing loading issues. The system SHALL respect the full `debugLevel` semantics: positive values enable logging, zero disables debugging, negative values enable debugging without console output.
+**FR-8**: When debug logging is enabled (`MonoConfig.debugLevel > 0`), the progress system SHALL output detailed progress calculations including estimated totals, velocity metrics, and target adjustments to assist developers in diagnosing loading issues, when the page has a `<progress>` element to show the progress in (`specs/013-optional-loader-markup`). The system SHALL respect the full `debugLevel` semantics: positive values enable logging, zero disables debugging, negative values enable debugging without console output.
 
 ### Key Entities
 
