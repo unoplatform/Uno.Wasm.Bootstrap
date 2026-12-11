@@ -13,6 +13,8 @@ This file should contain the following markers, for the runtime to initialize pr
 - `$(ADDITIONAL_CSS)`
 - `$(ADDITIONAL_HEAD)`
 
+The loader markup of the template (the `.uno-loader` element, with its `<img>` and `<progress>`) is optional: the bootstrapper shows no loading UI for the parts the page leaves out. Keep the `#uno-body` element, which Uno Platform apps use.
+
 Use this file as an example:
 
 - [Templates/index.html](https://github.com/unoplatform/Uno.Wasm.Bootstrap/blob/main/src/Uno.Wasm.Bootstrap/Templates/index.html) for bootstrapper 8.x.
