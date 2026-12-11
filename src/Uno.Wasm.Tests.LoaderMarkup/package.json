@@ -1,0 +1,10 @@
+{
+  "name": "uno-wasm-tests-loader-markup",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Boots a published app from index.html pages that leave out parts of the loader markup",
+  "main": "app.js",
+  "dependencies": {
+    "puppeteer": "^24.9.0"
+  }
+}
