@@ -1,0 +1,10 @@
+{
+  "name": "uno-wasm-tests-electron-user-agent",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Boots a published app in a browser page whose user agent names Electron, without Node integration",
+  "main": "app.js",
+  "dependencies": {
+    "puppeteer": "^24.9.0"
+  }
+}

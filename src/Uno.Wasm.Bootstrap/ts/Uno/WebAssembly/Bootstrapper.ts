@@ -917,15 +917,12 @@ namespace Uno.WebAssembly.Bootstrap {
 			}
 		}
 
-		private isElectron() {
-			return navigator.userAgent.indexOf('Electron') !== -1;
-		}
-
 		private initializeRequire() {
 
 			// Uno.Wasm.Bootstrap is using "requirejs" by default, which is an AMD implementation
-			// But when run with NodeJS or Electron, it's using CommonJS instead of AMD
-			this._isUsingCommonJS = this._unoConfig.uno_shell_mode !== "BrowserEmbedded" && (Bootstrapper.ENVIRONMENT_IS_NODE || this.isElectron());
+			// But when run with Node.js, or in an Electron renderer with Node integration, it's using CommonJS instead of AMD.
+			// Both have a Node process; an Electron user agent alone (a sandboxed renderer, a VS Code webview) has no CommonJS.
+			this._isUsingCommonJS = this._unoConfig.uno_shell_mode !== "BrowserEmbedded" && Bootstrapper.ENVIRONMENT_IS_NODE;
 
 			if (this._unoConfig.uno_enable_tracing) console.log("Done loading the BCL");
 
