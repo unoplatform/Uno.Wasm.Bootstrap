@@ -886,13 +886,15 @@ namespace Uno.WebAssembly.Bootstrap {
 				}
 				const img = this.loader.querySelector("img");
 				if (img) {
-					if (manifest && manifest.splashScreenImage) {
-						if (!manifest.splashScreenImage.match(/^(http(s)?:\/\/.)/g)) {
+					// An SVG stays sharp at any scale; splashScreenImage stays a bitmap for the app's own splash screen
+					let image = manifest && (manifest.splashScreenVectorImage || manifest.splashScreenImage);
+					if (image) {
+						if (!image.match(/^(http(s)?:\/\/.)/g)) {
 							// Local images need to be prefixed with the app based path
-							manifest.splashScreenImage = `${this._unoConfig.uno_app_base}/${manifest.splashScreenImage}`;
+							image = `${this._unoConfig.uno_app_base}/${image}`;
 						}
 
-						img.setAttribute("src", manifest.splashScreenImage);
+						img.setAttribute("src", image);
 					} else {
 						img.setAttribute("src", "https://uno-assets.platform.uno/logos/uno-splashscreen-light.png");
 					}
