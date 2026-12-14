@@ -175,8 +175,9 @@ public static class LoaderMarkup
 			return html;
 		}
 
-		var light = ImageUrl(manifest, "splashScreenImage", packageUrl);
-		var dark = ImageUrl(manifest, "splashScreenImageDark", packageUrl);
+		// An SVG stays sharp at any scale; splashScreenImage stays a bitmap for the app's own splash screen
+		var light = ImageUrl(manifest, "splashScreenVectorImage", packageUrl) ?? ImageUrl(manifest, "splashScreenImage", packageUrl);
+		var dark = ImageUrl(manifest, "splashScreenVectorImageDark", packageUrl) ?? ImageUrl(manifest, "splashScreenImageDark", packageUrl);
 
 		var currentSrc = _srcAttribute.Match(logo.Value);
 		var ownSrc = currentSrc.Success && currentSrc.Groups["value"].Value.Length > 0;

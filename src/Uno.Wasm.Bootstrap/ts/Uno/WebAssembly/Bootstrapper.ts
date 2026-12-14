@@ -1003,12 +1003,16 @@ namespace Uno.WebAssembly.Bootstrap {
 							? src
 							: `${this._unoConfig.uno_app_base}/${src}`;
 
+					// An SVG stays sharp at any scale; splashScreenImage stays a bitmap for the app's own splash screen
+					const lightImage = manifest && (manifest.splashScreenVectorImage || manifest.splashScreenImage);
+					const darkImage = manifest && (manifest.splashScreenVectorImageDark || manifest.splashScreenImageDark);
+
 					// Only when index.html doesn't set its own logo
-					const lightSrc = manifest && manifest.splashScreenImage
-						? rewriteLocal(manifest.splashScreenImage)
+					const lightSrc = lightImage
+						? rewriteLocal(lightImage)
 						: img.getAttribute("src") || "https://uno-assets.platform.uno/logos/uno-splashscreen-light.png";
-					const darkSrc = manifest && manifest.splashScreenImageDark
-						? rewriteLocal(manifest.splashScreenImageDark)
+					const darkSrc = darkImage
+						? rewriteLocal(darkImage)
 						: null;
 
 					// The baked src may spell the same URL differently
