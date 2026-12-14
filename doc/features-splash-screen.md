@@ -40,6 +40,7 @@ These properties are supported in the manifest:
 - `splashScreenColor` (optional) single-theme background color, used in both themes. When `lightThemeBackgroundColor` or `darkThemeBackgroundColor` is also set, `splashScreenColor` is ignored so each theme gets its own color. When set to `transparent`, the default background color is used.
 - `splashScreenImage` (optional) path or URL to the splash image shown while the application boots.
 - `splashScreenImageDark` (optional) path or URL to the splash image used when the browser reports `prefers-color-scheme: dark`. When absent, `splashScreenImage` is used in both themes.
+- `splashScreenVectorImage` and `splashScreenVectorImageDark` (optional) SVGs shown instead of `splashScreenImage` and `splashScreenImageDark`, so the logo stays sharp at any display scale. Each theme uses its SVG when it has one, and its image otherwise. Give the SVG a `width` and `height`: the logo is shown at its natural size, and an SVG without them has none. Keep `splashScreenImage` set, as the app's own splash screen, such as the Uno Toolkit `ExtendedSplashScreen`, still reads it. `Uno.Resizetizer` writes both from an SVG splash screen.
 - `accentColor`, `lightThemeAccentColor`, `darkThemeAccentColor` (optional) color of the progress bar.
 - `foregroundColor`, `lightThemeForegroundColor`, `darkThemeForegroundColor` (optional) color of the loader's text and icons. All of them are drawn in this one color.
 
