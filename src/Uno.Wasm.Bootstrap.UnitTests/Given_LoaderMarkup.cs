@@ -165,6 +165,60 @@ namespace Uno.Wasm.Bootstrap.UnitTests
 		}
 
 		[TestMethod]
+		public void When_Vector_Image_Then_Shown_Instead_Of_Image()
+		{
+			var html = LoaderMarkup.BakeAppManifest(Loader, Manifest("splashScreenImage", "splash.scale-200.png", "splashScreenVectorImage", "splash.svg"));
+
+			StringAssert.Contains(html, "src=\"./splash.svg\"");
+			Assert.IsFalse(html.Contains("splash.scale-200.png"));
+			Assert.IsFalse(html.Contains("<picture>"));
+		}
+
+		[TestMethod]
+		public void When_Dark_Vector_Image_Then_Shown_Instead_Of_Dark_Image()
+		{
+			var html = LoaderMarkup.BakeAppManifest(Loader, Manifest(
+				"splashScreenImage", "light.scale-200.png",
+				"splashScreenImageDark", "dark.scale-200.png",
+				"splashScreenVectorImage", "light.svg",
+				"splashScreenVectorImageDark", "dark.svg"));
+
+			StringAssert.Contains(html, "srcset=\"./dark.svg\"");
+			StringAssert.Contains(html, "src=\"./light.svg\"");
+			Assert.IsFalse(html.Contains(".png"));
+		}
+
+		[TestMethod]
+		public void When_Only_Light_Vector_Image_Then_Dark_Image_Kept()
+		{
+			var html = LoaderMarkup.BakeAppManifest(Loader, Manifest(
+				"splashScreenImage", "light.scale-200.png",
+				"splashScreenImageDark", "dark.scale-200.png",
+				"splashScreenVectorImage", "light.svg"));
+
+			StringAssert.Contains(html, "srcset=\"./dark.scale-200.png\"");
+			StringAssert.Contains(html, "src=\"./light.svg\"");
+		}
+
+		[TestMethod]
+		public void When_Vector_Image_Without_Dark_Then_Used_In_Both_Themes()
+		{
+			var html = LoaderMarkup.BakeAppManifest(Loader, Manifest("splashScreenVectorImage", "splash.svg"));
+
+			StringAssert.Contains(html, "src=\"./splash.svg\"");
+			Assert.IsFalse(html.Contains("<picture>"));
+		}
+
+		[TestMethod]
+		public void When_Vector_Image_Is_Script_Url_Then_Image_Used()
+		{
+			var html = LoaderMarkup.BakeAppManifest(Loader, Manifest("splashScreenImage", "splash.png", "splashScreenVectorImage", "javascript:alert(1)"));
+
+			StringAssert.Contains(html, "src=\"./splash.png\"");
+			Assert.IsFalse(html.Contains("javascript:"));
+		}
+
+		[TestMethod]
 		public void When_No_Image_Then_Default_Logo()
 			=> StringAssert.Contains(LoaderMarkup.BakeAppManifest(Loader, Manifest("displayName", "App")), "src=\"https://uno-assets.platform.uno/logos/uno-splashscreen-light.png\"");
 

@@ -49,6 +49,16 @@ async function watchLoader(page) {
 	});
 }
 
+// The logo's source and layout size once it has loaded (layout size: the breathing animation scales it)
+async function loadedLogo(page) {
+	await page.waitForFunction(() => {
+		const logo = document.querySelector(".uno-loader .logo");
+		return logo && logo.complete && logo.naturalWidth > 0;
+	}, { timeout: 5000 }).catch(() => { });
+	return page.$eval(".uno-loader .logo", l => ({ src: l.currentSrc, width: l.offsetWidth, height: l.offsetHeight }))
+		.catch(() => ({ src: "", width: 0, height: 0 }));
+}
+
 function check(condition, message) {
 	console.log(`${condition ? "OK" : "FAIL"}: ${message}`);
 	return condition;
@@ -93,6 +103,10 @@ function check(condition, message) {
 	}).catch(() => Infinity);
 	ok = check(offCentre < 1, `logo is centred in the viewport (off by ${offCentre.toFixed(1)}px)`) && ok;
 	ok = check(await page.$eval(".uno-loader .logo", l => getComputedStyle(l).animationName.includes("uno-loader-breathe")).catch(() => false), "logo breathes by default") && ok;
+	// The manifest's SVG, at the natural size its width and height give it, like the PNG it replaces
+	const vectorLogo = await loadedLogo(page);
+	ok = check(/\/Assets\/splash\.svg$/.test(vectorLogo.src) && vectorLogo.width === 160 && vectorLogo.height === 96,
+		`vector logo from the manifest at its natural size (${vectorLogo.src}, ${vectorLogo.width}x${vectorLogo.height})`) && ok;
 	// loading-position="top": a full-width strip along the top edge of the window
 	const topBar = await page.$eval(".uno-loader", loader => {
 		loader.setAttribute("loading-position", "top");
@@ -158,6 +172,7 @@ function check(condition, message) {
 	await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: "dark" }]);
 	await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
 	ok = check(await page.$eval(".uno-loader", l => getComputedStyle(l).backgroundColor).catch(() => "") === "rgb(0, 43, 54)", "dark theme background from the manifest") && ok;
+	ok = check(/\/Assets\/splash-dark\.svg$/.test((await loadedLogo(page)).src), "dark vector logo from the manifest") && ok;
 	await page.close();
 
 	// Uno Platform's hand-off: it keeps the loader up, then removes the element itself on its first frame. The

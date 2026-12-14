@@ -16,7 +16,7 @@ const port = parseInt(process.argv[3] || "8005");
 
 const types = {
 	".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-	".wasm": "application/wasm", ".png": "image/png", ".webmanifest": "application/manifest+json",
+	".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json",
 };
 
 let mode = "normal";
