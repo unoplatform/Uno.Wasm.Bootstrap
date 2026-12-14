@@ -21,6 +21,8 @@ The default configuration for the bootstrapper is to show the Uno Platform logo.
 
 These properties are supported in the manifest:
 
+- `splashScreenImage` to change the logo. The image is shown at its natural size, up to 620×300 pixels.
+- `splashScreenVectorImage` (optional) an SVG shown instead of `splashScreenImage`, so the logo stays sharp at any display scale. Give it a `width` and `height`, as an SVG without them has no natural size. `splashScreenImage` is still read by the app's own splash screen, such as the Uno Toolkit `ExtendedSplashScreen`, so keep it set. Uno.Resizetizer writes both from an SVG `UnoSplashScreen`.
 - `lightThemeBackgroundColor` (optional) to change the light theme background color
 - `darkThemeBackgroundColor` (optional)to change the dark theme background color
 - `splashScreenColor` to change the background color regardless of the theme. When set to `transparent`, `lightThemeBackgroundColor` and `darkThemeBackgroundColor` will be used, otherwise the default browser background color will be used.
