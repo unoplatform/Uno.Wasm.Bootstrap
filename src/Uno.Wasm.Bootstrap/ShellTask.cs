@@ -474,20 +474,20 @@ namespace Uno.Wasm.Bootstrap
 
 			var packagePath = PackageAssetsFolder == "" ? PackageTag : PackageAssetsFolder;
 			var linkBase = deployMode == DeployMode.Root ? "" : $"{packagePath}/";
+			var link = $"wwwroot/{linkBase}{targetPath}";
 
 			TaskItem indexMetadata = new(
 				filePath, new Dictionary<string, string>
 				{
 					["CopyToOutputDirectory"] = "PreserveNewest",
 					["ContentRoot"] = contentRoot,
-					["Link"] = $"wwwroot/{linkBase}{targetPath}",
+					["Link"] = link,
 				});
 
 			StaticWebContent = StaticWebContent
 
-				// We may be adding duplicate content if a file is present in both Assets and EmbeddedResources.
-				// This may happen when generating scripts from TypeScript, where the task includes the result as content.
-				.Where(f => overrideExisting ? !(f.ItemSpec == filePath || f.GetMetadata("FullPath") == filePath) : true)
+				// An extracted assembly resource and a project replacement have different sources but the same Link.
+				.Where(f => !overrideExisting || (f.ItemSpec != filePath && f.GetMetadata("FullPath") != filePath && f.GetMetadata("Link") != link))
 
 				.Concat([indexMetadata]).ToArray();
 		}
