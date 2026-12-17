@@ -7,14 +7,14 @@ declare module "*blazor-hotreload.js" {
 namespace Uno.WebAssembly.Bootstrap {
 
 	export class HotReloadSupport {
-		private _context?: DotnetPublicAPI;
+		private _context?: RuntimeAPI;
 		private _unoConfig?: UnoConfig;
 
         static _getApplyUpdateCapabilitiesMethod: any;
         static _applyHotReloadDeltaMethod: any;
         static _initializeMethod: any;
 
-		constructor(context: DotnetPublicAPI, unoConfig: UnoConfig) {
+		constructor(context: RuntimeAPI, unoConfig: UnoConfig) {
 			this._context = context;
 			this._unoConfig = unoConfig;
 		}
@@ -33,9 +33,9 @@ namespace Uno.WebAssembly.Bootstrap {
 
 			// This assumes that the runtime includes the header as an env var:
 			// https://github.com/dotnet/runtime/blob/bcc0e894256b22736be3ffac876c7f21cffe070a/src/mono/browser/runtime/loader/config.ts#L332
-			let browserToolsVariable =
-				(<any>this._context).config.environmentVariables['ASPNETCORE-BROWSER-TOOLS']
-				|| (<any>this._context).config.environmentVariables['__ASPNETCORE_BROWSER_TOOLS'];
+			const variables = this._context.getConfig().environmentVariables;
+			const browserToolsVariable = variables?.['ASPNETCORE-BROWSER-TOOLS']
+				|| variables?.['__ASPNETCORE_BROWSER_TOOLS'];
 
 			// Take the place of the internal .NET for WebAssembly APIs for metadata updates coming
 			// from the "BrowserLink" feature.

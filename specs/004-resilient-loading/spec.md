@@ -37,6 +37,7 @@ Given a published app served so that the first request of every boot resource fa
 When the page is loaded
 Then the app starts
 And the test confirms that all three fault modes were injected
+And the runtime JavaScript module that received a 503 was served successfully at a retry URL
 ```
 
 ```gherkin

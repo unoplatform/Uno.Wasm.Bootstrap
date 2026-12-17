@@ -1,9 +1,10 @@
 // Serves a published app, failing the first request of every boot resource.
 // usage: node fault-server.js <wwwroot> <port>
 //
-// Faults rotate between a connection reset mid-body, a stall (headers and part of the body, then silence)
+// Faults rotate between a connection reset mid-body, a stall (headers and part of the body, then 25 seconds of silence)
 // and a 503. Retries succeed. Entry points loaded by index.html itself (index.html, require.js,
 // uno-bootstrap.js, stylesheets) are not faulted: nothing can retry them.
+// The browser's runtime module always gets a 503 to exercise cache-busting dynamic imports.
 // /late.html is index.html with uno-bootstrap.js imported after the load event.
 // With the stale=1 cookie, /uno-config.js (without a query) names another package, as a copy cached from an earlier
 // deployment would.
@@ -22,7 +23,7 @@ const types = {
 const seen = new Set();
 const faults = ["reset", "stall", "503"];
 let faultIndex = 0;
-const log = { requests: 0, faults: {} };
+const log = { requests: 0, faults: {}, runtimeModuleRetries: [] };
 
 function isFaultable(urlPath) {
 	const name = path.basename(urlPath);
@@ -39,7 +40,9 @@ function lateHtml() {
 
 http.createServer((req, res) => {
 	log.requests++;
-	const urlPath = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+	const url = new URL(req.url, "http://localhost");
+	const urlPath = decodeURIComponent(url.pathname);
+	const isRuntimeModule = /^\/_framework\/dotnet\.runtime(?:\.[^/]+)?\.js$/.test(urlPath);
 
 	if (urlPath === "/__log") {
 		res.setHeader("content-type", "application/json");
@@ -60,15 +63,15 @@ http.createServer((req, res) => {
 		}
 		body = fs.readFileSync(file);
 
-		if (urlPath === "/uno-config.js" && !new URL(req.url, "http://localhost").search && /(^|;\s*)stale=1/.test(req.headers.cookie || "")) {
+		if (urlPath === "/uno-config.js" && !url.search && /(^|;\s*)stale=1/.test(req.headers.cookie || "")) {
 			body = Buffer.from(body.toString("utf8").replace(/package_[0-9a-f]+/g, "package_0000000000000000000000000000000000000000"));
 		}
 	}
 
 	let fault = null;
-	if (isFaultable(urlPath) && !seen.has(urlPath)) {
+	if (isFaultable(urlPath) && !seen.has(urlPath) && (!isRuntimeModule || !url.search)) {
 		seen.add(urlPath);
-		fault = faults[faultIndex++ % faults.length];
+		fault = isRuntimeModule ? "503" : faults[faultIndex++ % faults.length];
 		log.faults[urlPath] = fault;
 	}
 
@@ -84,12 +87,14 @@ http.createServer((req, res) => {
 	});
 
 	if (fault === null) {
+		if (isRuntimeModule && url.search && log.faults[urlPath] === "503") {
+			log.runtimeModuleRetries.push(urlPath + url.search);
+		}
 		return res.end(body);
 	}
 
-	// Part of the body, then a reset or silence
+	// Let client timeouts fire before closing a stalled response that may be shared with a preload.
 	res.write(body.subarray(0, Math.floor(body.length / 2)));
-	if (fault === "reset") {
-		setTimeout(() => req.socket.destroy(), 50);
-	}
+	const disconnect = setTimeout(() => res.destroy(), fault === "reset" ? 50 : 25000);
+	res.once("close", () => clearTimeout(disconnect));
 }).listen(port, () => console.log(`fault server on http://localhost:${port}/ serving ${root}`));

@@ -35,12 +35,20 @@
 
 		uno_runtime_options?: string[];
 
-		uno_load_all_satellite_resources?: string[];
+		uno_load_all_satellite_resources?: boolean;
 
 		enable_memory_profiler?: boolean;
 
 		uno_vfs_framework_assembly_load?: boolean;
 
 		uno_vfs_framework_assembly_load_cleanup?: boolean;
+	}
+
+	export function applyUnoEnvironmentVariables(runtimeConfig: LoaderConfig, unoConfig: UnoConfig): void {
+		// Apply after the boot config loads so Uno's values keep precedence over SDK values.
+		runtimeConfig.environmentVariables = {
+			...runtimeConfig.environmentVariables,
+			...unoConfig.environmentVariables,
+		};
 	}
 }

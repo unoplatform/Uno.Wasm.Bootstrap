@@ -28,16 +28,5 @@ function isRequireAvailable() {
 
 function testCallback() {
 
-    try {
-        if (Module.getAssemblyExports !== undefined && samplesNetExports.hasOwnProperty('Uno')) {
-            return samplesNetExports.Uno.Wasm.Sample.Exports.MyExportedMethod1();
-        }
-        else {
-            return Module.mono_bind_static_method("[Uno.Wasm.SampleNet7] Uno.Wasm.Sample.Exports:MyExportedMethod2")();
-        }
-    }
-    catch (e) {
-        console.log(e);
-        throw e;
-    }
+    return samplesNetExports.Uno.Wasm.Sample.Exports.MyExportedMethod1();
 }

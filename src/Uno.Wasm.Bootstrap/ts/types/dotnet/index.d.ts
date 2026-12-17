@@ -57,12 +57,9 @@ declare interface EmscriptenModule {
 	stackAlloc(size: number): VoidPtr;
 	instantiateWasm?: InstantiateWasmCallBack;
 	preInit?: (() => any)[] | (() => any);
-	preRun?: (() => any)[] | (() => any);
+	preRun?: ((module: EmscriptenModule) => void)[] | ((module: EmscriptenModule) => void);
 	onRuntimeInitialized?: () => any;
 	postRun?: (() => any)[] | (() => any);
-	onAbort?: {
-		(error: any): void;
-	};
 	onExit?: {
 		(code: number): void;
 	};
@@ -72,7 +69,7 @@ type InstantiateWasmCallBack = (imports: WebAssembly.Imports, successCallback: I
 declare type TypedArray = Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array;
 
 interface DotnetHostBuilder {
-	withConfig(config: MonoConfig): DotnetHostBuilder;
+	withConfig(config: LoaderConfig): DotnetHostBuilder;
 	withConfigSrc(configSrc: string): DotnetHostBuilder;
 	withApplicationArguments(...args: string[]): DotnetHostBuilder;
 	withEnvironmentVariable(name: string, value: string): DotnetHostBuilder;
@@ -86,6 +83,9 @@ interface DotnetHostBuilder {
 	withApplicationArgumentsFromQuery(): DotnetHostBuilder;
 	withApplicationEnvironment(applicationEnvironment?: string): DotnetHostBuilder;
 	withApplicationCulture(applicationCulture?: string): DotnetHostBuilder;
+	withConfigLoaded?(callback: (config: LoaderConfig) => void | Promise<void>): DotnetHostBuilder;
+	withDownloadResourceProgress?(callback: (resourcesLoaded: number, totalResources: number) => void): DotnetHostBuilder;
+	withModuleConfig?(config: DotnetModuleConfig): DotnetHostBuilder;
 	/**
 	 * Overrides the built-in boot resource loading mechanism so that boot resources can be fetched
 	 * from a custom source, such as an external CDN.
@@ -94,11 +94,8 @@ interface DotnetHostBuilder {
 	create(): Promise<RuntimeAPI>;
 	run(): Promise<number>;
 }
-type MonoConfig = {
-	/**
-	 * A list of assets to load along with the runtime.
-	 */
-	assets?: AssetEntry[];
+type LoaderConfig = {
+	loadAllSatelliteResources?: boolean;
 	/**
 	 * Additional search locations for assets.
 	 */
@@ -190,7 +187,6 @@ type MonoConfig = {
 	 * BEGIN UNO SPECIFIC
 	 */
 	aotProfilerOptions?: AOTProfilerOptions;
-	coverageProfilerOptions?: CoverageProfilerOptions;
 	logProfilerOptions?: LogProfilerOptions;
 	browserProfilerOptions?: BrowserProfilerOptions;
 	runtimeOptions?: string[], // array of runtime options as strings
@@ -204,8 +200,10 @@ type ResourceExtensions = {
 interface ResourceGroups {
 	hash?: string;
 	assembly?: ResourceList;
+	coreAssembly?: ResourceList;
 	lazyAssembly?: ResourceList;
 	pdb?: ResourceList;
+	corePdb?: ResourceList;
 	jsModuleWorker?: ResourceList;
 	jsModuleNative: ResourceList;
 	jsModuleRuntime: ResourceList;
@@ -218,16 +216,17 @@ interface ResourceGroups {
 	modulesAfterConfigLoaded?: ResourceList;
 	modulesAfterRuntimeReady?: ResourceList;
 	extensions?: ResourceExtensions;
-	vfs?: {
-		[virtualPath: string]: ResourceList;
-	};
+	vfs?: ResourceList | { [virtualPath: string]: ResourceList };
 }
 /**
  * A "key" is name of the file, a "value" is optional hash for integrity check.
  */
-type ResourceList = {
-	[name: string]: string | null | "";
-};
+type ResourceList = BootResource[] | { [name: string]: string | BootResource | null };
+interface BootResource {
+	name: string;
+	virtualPath?: string;
+	integrity?: string;
+}
 /**
  * Overrides the built-in boot resource loading mechanism so that boot resources can be fetched
  * from a custom source, such as an external CDN.
@@ -271,7 +270,7 @@ interface AssetEntry {
 	 */
 	culture?: string;
 	/**
-	 * If true, an attempt will be made to load the asset from each location in MonoConfig.remoteSources.
+	 * If true, an attempt will be made to load the asset from each location in LoaderConfig.remoteSources.
 	 */
 	loadRemote?: boolean;
 	/**
@@ -375,17 +374,9 @@ declare const enum GlobalizationMode {
 	Hybrid = "hybrid"
 }
 type DotnetModuleConfig = {
-	disableDotnet6Compatibility?: boolean;
-	config?: MonoConfig;
-	configSrc?: string;
-	onConfigLoaded?: (config: MonoConfig) => void | Promise<void>;
-	onDotnetReady?: () => void | Promise<void>;
+	onConfigLoaded?: (config: LoaderConfig) => void | Promise<void>;
 	onDownloadResourceProgress?: (resourcesLoaded: number, totalResources: number) => void;
 	imports?: any;
-	exports?: string[];
-	// BEGIN UNO SPECIFIC
-	baseUrl?: string;
-	// END UNO SPECIFIC
 } & Partial<EmscriptenModule>;
 type APIType = {
 	runMain: (mainAssemblyName: string, args: string[]) => Promise<number>;
@@ -393,7 +384,7 @@ type APIType = {
 	setEnvironmentVariable: (name: string, value: string) => void;
 	getAssemblyExports(assemblyName: string): Promise<any>;
 	setModuleImports(moduleName: string, moduleImports: any): void;
-	getConfig: () => MonoConfig;
+	getConfig: () => LoaderConfig;
 	invokeLibraryInitializers: (functionName: string, args: any[]) => Promise<void>;
 	setHeapB32: (offset: NativePointer, value: number | boolean) => void;
 	setHeapU8: (offset: NativePointer, value: number) => void;
@@ -430,14 +421,6 @@ type APIType = {
 	localHeapViewF64: () => Float64Array;
 };
 type RuntimeAPI = {
-	/**
-	 * @deprecated Please use API object instead. See also MONOType in dotnet-legacy.d.ts
-	 */
-	MONO: any;
-	/**
-	 * @deprecated Please use API object instead. See also BINDINGType in dotnet-legacy.d.ts
-	 */
-	BINDING: any;
 	INTERNAL: any;
 	Module: EmscriptenModule;
 	runtimeId: number;
@@ -451,7 +434,6 @@ type ModuleAPI = {
 	dotnet: DotnetHostBuilder;
 	exit: (code: number, reason?: any) => void;
 };
-type CreateDotnetRuntimeType = (moduleFactory: DotnetModuleConfig | ((api: RuntimeAPI) => DotnetModuleConfig)) => Promise<RuntimeAPI>;
 type WebAssemblyBootResourceType = "assembly" | "pdb" | "dotnetjs" | "dotnetwasm" | "globalization" | "manifest" | "configuration";
 
 interface IDisposable {
@@ -482,15 +464,3 @@ declare function mono_exit(exit_code: number, reason?: any): void;
 
 declare const dotnet: DotnetHostBuilder;
 declare const exit: typeof mono_exit;
-
-/* BEGIN UNO SPECIFIC */
-//declare global {
-//	function getDotnetRuntime(runtimeId: number): RuntimeAPI | undefined;
-//}
-/* END UNO SPECIFIC */
-
-declare const createDotnetRuntime: CreateDotnetRuntimeType;
-
-/* BEGIN UNO SPECIFIC */
-// export { AssetBehaviors, AssetEntry, CreateDotnetRuntimeType, DotnetHostBuilder, DotnetModuleConfig, EmscriptenModule, GlobalizationMode, IMemoryView, ModuleAPI, MonoConfig, RuntimeAPI, createDotnetRuntime as default, dotnet, exit };
-/* END UNO SPECIFIC */

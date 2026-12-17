@@ -2,23 +2,20 @@
 
 	export class AotProfilerSupport {
 
-		private _context?: DotnetPublicAPI;
+		private _context?: RuntimeAPI;
 		private _aotProfilerExports?: any;
 
 		private _unoConfig: UnoConfig;
 
-		constructor(context: DotnetPublicAPI, unoConfig: Uno.WebAssembly.Bootstrap.UnoConfig) {
+		constructor(context: RuntimeAPI, unoConfig: Uno.WebAssembly.Bootstrap.UnoConfig) {
 			this._context = context;
 			this._unoConfig = unoConfig;
 
-			// This will fail when CSP is enabled, but initialization of the profiler
-			// cannot happen asynchronously. Until this is fixed by the runtime, we'll need
-			// to keep using bind_static_method.
 			this.attachProfilerHotKey();
 		}
 
 
-		public static initialize(context: DotnetPublicAPI, unoConfig: Uno.WebAssembly.Bootstrap.UnoConfig): AotProfilerSupport {
+		public static initialize(context: RuntimeAPI, unoConfig: Uno.WebAssembly.Bootstrap.UnoConfig): AotProfilerSupport {
 			if (Bootstrapper.ENVIRONMENT_IS_WEB && unoConfig.generate_aot_profile) {
 				return new AotProfilerSupport(context, unoConfig);
 			}
@@ -41,14 +38,7 @@
 		}
 
 		private async initializeProfile() {
-			let anyContext = <any>this._context;
-
-			if (anyContext.getAssemblyExports !== undefined) {
-				this._aotProfilerExports = await anyContext.getAssemblyExports("Uno.Wasm.AotProfiler");
-			}
-			else {
-				throw `Unable to find getAssemblyExports`;
-			}
+			this._aotProfilerExports = await this._context.getAssemblyExports("Uno.Wasm.AotProfiler");
 		}
 
 		public async saveAotProfile() {

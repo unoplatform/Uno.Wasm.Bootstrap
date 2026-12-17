@@ -61,16 +61,5 @@ function getJSTimeZone() {
 }
 
 function testCallback() {
-    try {
-        if (Module.getAssemblyExports !== undefined && samplesNetExports.Uno !== undefined) {
-            return samplesNetExports.Uno.Wasm.Sample.Exports.MyExportedMethod();
-        }
-        else {
-            return Module.mono_bind_static_method("[Uno.Wasm.StaticLinking] Uno.Wasm.Sample.Exports:MyExportedMethod")();
-        }
-    }
-    catch (e) {
-        console.log(e);
-        throw e;
-    }
+    return samplesNetExports.Uno.Wasm.Sample.Exports.MyExportedMethod();
 }

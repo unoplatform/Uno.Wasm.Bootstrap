@@ -19,6 +19,9 @@ To set those variables, add the following to your project file:
 These lines change the configuration of the GC and logging, to determine when a GC occurs. More options are available
 in the `Environment Variables` section of [the mono documentation](http://docs.go-mono.com/?link=man%3amono(1)).
 
+On .NET 10 and later, applications can also set variables through the SDK's `WasmEnvironmentVariable` item.
+If both items set the same variable, `WasmShellMonoEnvironment` takes precedence in browser and WebWorker mode.
+
 ## Configuration Environment Variables
 
 The bootstrapper provides a set of environment variables that reflect the configuration provided at build time:

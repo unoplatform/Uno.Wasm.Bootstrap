@@ -2,7 +2,7 @@ namespace Uno.WebAssembly.Bootstrap {
 
 	export class LogProfilerSupport {
 
-		private _context?: DotnetPublicAPI;
+		private _context?: RuntimeAPI;
 
 		private static _logProfilerEnabled: boolean;
 		private _flushLogProfile: Function;
@@ -10,7 +10,7 @@ namespace Uno.WebAssembly.Bootstrap {
 		private triggerHeapShotLogProfiler: Function;
 		private _unoConfig: UnoConfig;
 
-		constructor(context: DotnetPublicAPI, unoConfig: Uno.WebAssembly.Bootstrap.UnoConfig) {
+		constructor(context: RuntimeAPI, unoConfig: Uno.WebAssembly.Bootstrap.UnoConfig) {
 			this._context = context;
 			this._unoConfig = unoConfig;
 		}

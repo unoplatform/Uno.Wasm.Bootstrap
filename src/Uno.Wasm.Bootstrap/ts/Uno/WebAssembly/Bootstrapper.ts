@@ -7,17 +7,9 @@
 namespace Uno.WebAssembly.Bootstrap {
 
 	export class Bootstrapper {
-		public disableDotnet6Compatibility: boolean;
-		public configSrc: string;
-		public onConfigLoaded: (config: MonoConfig) => void | Promise<void>;
-		public onAbort: () => void;
-		public onDotnetReady: () => void;
-
-		private _context?: DotnetPublicAPI;
-		private _monoConfig: MonoConfig;
+		private _context?: RuntimeAPI;
+		private _debugLevel = 0;
 		private _unoConfig: Uno.WebAssembly.Bootstrap.UnoConfig;
-
-		private _getAssemblyExports: any;
 
 		private _hotReloadSupport?: HotReloadSupport;
 		private _logProfiler?: LogProfilerSupport;
@@ -73,10 +65,6 @@ namespace Uno.WebAssembly.Bootstrap {
 			this._progressHistory = [];
 			this._estimatedFinalTotal = 0;
 			this._lastReportedValue = 0;
-
-			this.disableDotnet6Compatibility = false;
-			this.onConfigLoaded = config => this.configLoaded(config);
-			this.onDotnetReady = () => this.RuntimeReady();
 
 			// Register this instance of the Uno namespace globally
 			globalThis.Uno = Uno;
@@ -134,18 +122,38 @@ namespace Uno.WebAssembly.Bootstrap {
 					bootstrapper.preInit();
 				}
 
-				var m = (await ResourceLoader.importModule(`../_framework/${config.config.dotnet_js_filename}`)).module;
+				const { dotnet }: ModuleAPI = (await ResourceLoader.importModule(`../_framework/${config.config.dotnet_js_filename}`)).module;
+				await bootstrapper.startRuntime(dotnet);
+			}
+			catch (e) {
+				throw new Error(`.NET runtime initialization failed (${e})`);
+			}
+		}
 
-				// When the log profiler is enabled, wrap Emscripten's Module.out to
-			// suppress "log-profiler not called (0x...)" printf spam from Mono's
-			// prof_jit_done (log.c). In interpreter mode, the take-heapshot-method
-			// is never JIT-compiled, so every interpreted method triggers this
-			// debug printf — thousands per second, enough to overwhelm test runners.
-			const logProfilerEnabled = config.config.environmentVariables?.["UNO_BOOTSTRAP_LOG_PROFILER_OPTIONS"];
-			const moduleConfig: any = {
-				preRun: [(module: any) => bootstrapper.wasmRuntimePreRun(module)],
-			};
+		private async startRuntime(dotnet: DotnetHostBuilder): Promise<void> {
+			const config = this._unoConfig;
+			const onConfigLoaded = (runtimeConfig: LoaderConfig) => this.configLoaded(runtimeConfig);
+			const onDownloadResourceProgress = (loaded: number, total: number) =>
+				this.reportDownloadResourceProgress(loaded, total);
+			const moduleConfig: DotnetModuleConfig = {};
+
+			if (dotnet.withConfigLoaded) {
+				dotnet = dotnet.withConfigLoaded(onConfigLoaded);
+			} else {
+				moduleConfig.onConfigLoaded = onConfigLoaded;
+			}
+			if (dotnet.withDownloadResourceProgress) {
+				dotnet = dotnet.withDownloadResourceProgress(onDownloadResourceProgress);
+			} else {
+				moduleConfig.onDownloadResourceProgress = onDownloadResourceProgress;
+			}
+
+			const logProfilerEnabled = LogProfilerSupport.initializeLogProfiler(config);
+			if (config.uno_vfs_framework_assembly_load) {
+				moduleConfig.preRun = [module => this.wasmRuntimePreRun(module)];
+			}
 			if (logProfilerEnabled) {
+				// In the interpreter the profiler's JIT hook never fires; suppress its per-method messages.
 				const defaultOut = console.log.bind(console);
 				moduleConfig.out = (message: string) => {
 					if (typeof message === "string" && (
@@ -158,62 +166,37 @@ namespace Uno.WebAssembly.Bootstrap {
 				};
 			}
 
-			m.dotnet
-				.withModuleConfig(moduleConfig)
-					.withRuntimeOptions(config.config.uno_runtime_options)
-					.withConfig({ loadAllSatelliteResources: config.config.uno_load_all_satellite_resources })
-					.withResourceLoader((type: WebAssemblyBootResourceType, name: string, defaultUri: string, integrity: string) =>
-						ResourceLoader.loadBootResource(type, name, defaultUri, integrity));
-
-				const dotnetRuntime = await m.default(
-					(context: DotnetPublicAPI) => {
-						bootstrapper.configure(context);
-						return bootstrapper.asDotnetConfig();
-					}
-				);
-
-				// Capture the module instance and publish to globalThis.
-				bootstrapper._context.Module = dotnetRuntime.Module;
-				(<any>globalThis).Module = bootstrapper._context.Module;
-
-				bootstrapper._runMain = dotnetRuntime.runMain;
-				bootstrapper.setupExports(dotnetRuntime);
+			if (Object.keys(moduleConfig).length > 0) {
+				// Older loaders expose the callbacks as module config instead of builder methods.
+				if (!dotnet.withModuleConfig) {
+					throw new Error("This .NET loader does not support the required module configuration.");
+				}
+				dotnet = dotnet.withModuleConfig(moduleConfig);
 			}
-			catch (e) {
-				throw `.NET runtime initialization failed (${e})`
+			const runtime = await dotnet.withConfig({
+				loadAllSatelliteResources: config.uno_load_all_satellite_resources,
+				...(config.uno_runtime_options?.length ? { runtimeOptions: config.uno_runtime_options } : {}),
+			})
+				.withResourceLoader((type, name, defaultUri, integrity) =>
+					ResourceLoader.loadBootResource(type, name, defaultUri, integrity))
+				.create();
+
+			Object.assign(runtime.Module, { getAssemblyExports: runtime.getAssemblyExports });
+			this.configureGlobal(runtime.Module);
+			this._runMain = runtime.runMain;
+			this._context = runtime;
+			this.setupRequire();
+			this._aotProfiler = AotProfilerSupport.initialize(runtime, config);
+			if (logProfilerEnabled) {
+				this._logProfiler = new LogProfilerSupport(runtime, config);
 			}
-		}
-
-		private setupExports(dotnetRuntime: any) {
-			this._getAssemblyExports = dotnetRuntime.getAssemblyExports;
-			(<any>this._context.Module).getAssemblyExports = dotnetRuntime.getAssemblyExports;
-			(<any>globalThis.Module).getAssemblyExports = dotnetRuntime.getAssemblyExports;
-		}
-
-		public asDotnetConfig(): DotnetModuleConfig {
-			return <DotnetModuleConfig>{
-				disableDotnet6Compatibility: this.disableDotnet6Compatibility,
-				configSrc: this.configSrc,
-				baseUrl: this._unoConfig.uno_app_base,
-				mainScriptPath: `_framework/${this._unoConfig.dotnet_js_filename}`,
-				onConfigLoaded: this.onConfigLoaded,
-				onDotnetReady: this.onDotnetReady,
-				onAbort: this.onAbort,
-				exports: ["IDBFS", "FS"].concat(this._unoConfig.emcc_exported_runtime_methods),
-				onDownloadResourceProgress: (resourcesLoaded: number, totalResources: number) => this.reportDownloadResourceProgress(resourcesLoaded, totalResources),
-			};
-		}
-
-		public configure(context: DotnetPublicAPI) {
-			this._context = context;
-
-			// Required for hot reload (browser-link provided javascript file)
-			(<any>globalThis).BINDING = this._context.BINDING;
+			EmscriptenMemoryProfilerSupport.initialize(config);
+			this.initializeRequire();
 		}
 
 		private async setupHotReload() {
 			if (Bootstrapper.ENVIRONMENT_IS_WEB && this.hasDebuggingEnabled()) {
-				await HotReloadSupport.tryInitializeExports(this._getAssemblyExports);
+				await HotReloadSupport.tryInitializeExports(this._context.getAssemblyExports);
 
 				this._hotReloadSupport = new HotReloadSupport(this._context, this._unoConfig);
 			}
@@ -256,10 +239,6 @@ namespace Uno.WebAssembly.Bootstrap {
 					this.setupVfsCleanupOnClose(module.FS);
 				}
 			}
-
-			if (LogProfilerSupport.initializeLogProfiler(this._unoConfig)) {
-				this._logProfiler = new LogProfilerSupport(this._context, this._unoConfig);
-			}
 		}
 
 		/**
@@ -289,7 +268,7 @@ namespace Uno.WebAssembly.Bootstrap {
 					try {
 						fs.unlink(path);
 
-						if (this._monoConfig?.debugLevel && this._monoConfig.debugLevel > 0) {
+						if (this._debugLevel > 0) {
 							console.log(`[Bootstrap] VFS cleanup: deleted ${path}`);
 						}
 					} catch (_e) {
@@ -299,29 +278,20 @@ namespace Uno.WebAssembly.Bootstrap {
 			};
 		}
 
-		private RuntimeReady() {
-			this.configureGlobal();
-			this.setupRequire();
-
-			this.initializeRequire();
-			this._aotProfiler = AotProfilerSupport.initialize(this._context, this._unoConfig);
-			EmscriptenMemoryProfilerSupport.initialize(this._unoConfig);
-		}
-
-		private configureGlobal() {
+		private configureGlobal(module: EmscriptenModule) {
 			var thatGlobal = (<any>globalThis);
 
 			thatGlobal.config = this._unoConfig;
 
 			// The module instance is modified by the runtime, merge the changes
-			thatGlobal.Module = this._context.Module;
+			thatGlobal.Module = module;
 
 			// global exports from emscripten that are not exposed
 			// as .NET is initialized in a module
 			// List of possible exports: https://github.com/emscripten-core/emscripten/blob/c834ef7d69ccb4100239eeba0b0f6573fed063bc/src/modules.js#L391
 			// Needs to be aligned with exports in https://github.com/unoplatform/Uno.DotnetRuntime.WebAssembly/blob/f7294fe410705bc220e63fc51d44bdffe4093a5d/patches/fix-additional-emscripten-exports.patch#L19
 			// And in the packager's list of exports.
-			let anyModule = <any>this._context.Module;
+			let anyModule = <any>module;
 			thatGlobal.lengthBytesUTF8 = anyModule.lengthBytesUTF8;
 			thatGlobal.UTF8ToString = anyModule.UTF8ToString;
 			thatGlobal.UTF8ArrayToString = anyModule.UTF8ArrayToString;
@@ -337,21 +307,19 @@ namespace Uno.WebAssembly.Bootstrap {
 			}
 		}
 
-		// This is called during emscripten `preInit` event, after we fetched config.
-		private configLoaded(config: MonoConfig) {
-			this._monoConfig = config;
+		private configLoaded(config: LoaderConfig) {
+			applyUnoEnvironmentVariables(config, this._unoConfig);
+			this._debugLevel = config.debugLevel ?? 0;
+			this._hasReferencedPdbs = [config.resources?.pdb, config.resources?.corePdb]
+				.some(group => group && Object.keys(group).length > 0);
+			this.initializeProgressEstimation(config.resources);
+			this.configureMono(config);
+			return this.preloadRuntimeModules(config);
+		}
 
-			if (this._unoConfig.environmentVariables) {
-				for (let key in this._unoConfig.environmentVariables) {
-					if (this._unoConfig.environmentVariables.hasOwnProperty(key)) {
-						if (this._monoConfig.debugLevel) console.log(`Setting ${key}=${this._unoConfig.environmentVariables[key]}`);
-						this._monoConfig.environmentVariables[key] = this._unoConfig.environmentVariables[key];
-					}
-				}
-			}
-
+		private configureMono(config: LoaderConfig) {
 			if (this._unoConfig.generate_aot_profile) {
-				this._monoConfig.aotProfilerOptions = <AOTProfilerOptions>{
+				config.aotProfilerOptions = {
 					writeAt: "Uno.AotProfilerSupport::StopProfile",
 					sendTo: "System.Runtime.InteropServices.JavaScript.JavaScriptExports::DumpAotProfileData"
 				};
@@ -359,7 +327,7 @@ namespace Uno.WebAssembly.Bootstrap {
 
 			var logProfilerConfig = this._unoConfig.environmentVariables["UNO_BOOTSTRAP_LOG_PROFILER_OPTIONS"];
 			if (logProfilerConfig) {
-				this._monoConfig.logProfilerOptions = <LogProfilerOptions>{
+				config.logProfilerOptions = {
 					configuration: logProfilerConfig,
 					// takeHeapshot is required by the .NET runtime assert in profiler.ts.
 					// The method name registers a JIT-done callback that triggers
@@ -374,7 +342,7 @@ namespace Uno.WebAssembly.Bootstrap {
 
 			var browserProfilerInterval = this._unoConfig.environmentVariables["UNO_BOOTSTRAP_BROWSER_PROFILER_SAMPLE_INTERVAL"];
 			if (browserProfilerInterval) {
-				this._monoConfig.browserProfilerOptions = <BrowserProfilerOptions>{
+				config.browserProfilerOptions = {
 					sampleIntervalMs: parseInt(browserProfilerInterval)
 				};
 			}
@@ -389,44 +357,37 @@ namespace Uno.WebAssembly.Bootstrap {
 
 			// Fix satellite resource VFS entries: include culture prefix in name so download URL
 			// resolves to _framework/{culture}/{fingerprinted}.wasm instead of _framework/{fingerprinted}.wasm
-			const res = config.resources as any;
-			if (res?.satelliteResources) {
+			const res = config.resources;
+			if (res?.satelliteResources && (!res.vfs || Array.isArray(res.vfs))) {
 				const vfsManagedDir = "/managed";
-
-				const moveArrayToVfs = (source: any[], vfsDir: string, namePrefix: string | undefined) => {
-					if (!source) return;
-					for (const entry of source) {
-						const vfsEntry = { ...entry };
-						if (namePrefix) {
-							vfsEntry.name = namePrefix + "/" + vfsEntry.name;
-						}
-						vfsEntry.virtualPath = vfsDir + "/" + (entry.virtualPath || entry.name);
-						res.vfs = res.vfs || [];
-						res.vfs.push(vfsEntry);
+				const vfs = Array.isArray(res.vfs) ? res.vfs : [];
+				for (const [culture, entries] of Object.entries(res.satelliteResources)) {
+					if (Array.isArray(entries) && entries.length) {
+						vfs.push(...entries.map(entry => ({
+							...entry,
+							name: `${culture}/${entry.name}`,
+							virtualPath: `${vfsManagedDir}/${culture}/${entry.virtualPath || entry.name}`,
+						})));
 					}
-				};
-
-				for (const culture in res.satelliteResources) {
-					moveArrayToVfs(res.satelliteResources[culture], vfsManagedDir + "/" + culture, culture);
+				}
+				if (vfs.length) {
+					res.vfs = vfs;
 				}
 			}
-
-			// Initialize progress tracking with best-guess estimation
-			this.initializeProgressEstimation();
-
-			// The runtime awaits this before it imports its JS modules
-			return ResourceLoader.preloadModules(
-				Bootstrapper.getRuntimeModuleNames(config).map(name => `../_framework/${name}`));
 		}
 
-		private static getRuntimeModuleNames(config: MonoConfig): string[] {
-			const resources = config.resources as any;
-			const names = (entries: any): string[] =>
-				!entries ? []
-					: Array.isArray(entries) ? entries.map((e: any) => e.name) // .NET 10+
-						: Object.keys(entries).map(key => entries[key]?.name ?? key);
+		private preloadRuntimeModules(config: LoaderConfig) {
+			const resources = config.resources;
+			return ResourceLoader.preloadModules(
+				[...Bootstrapper.getResourceNames(resources?.jsModuleRuntime),
+					...Bootstrapper.getResourceNames(resources?.jsModuleNative)]
+					.map(name => `../_framework/${name}`));
+		}
 
-			return [...names(resources?.jsModuleRuntime), ...names(resources?.jsModuleNative)];
+		private static getResourceNames(entries?: ResourceList): string[] {
+			if (!entries) return [];
+			return Array.isArray(entries) ? entries.map(entry => entry.name)
+				: Object.entries(entries).map(([name, entry]) => entry && typeof entry === "object" ? entry.name : name);
 		}
 
 		/**
@@ -440,20 +401,16 @@ namespace Uno.WebAssembly.Bootstrap {
 		 * This operates on config.resources which uses the .NET 10+ array-based
 		 * format (arrays of {virtualPath, name, integrity, cache} objects).
 		 */
-		private redirectAssembliesToVfs(config: MonoConfig) {
+		private redirectAssembliesToVfs(config: LoaderConfig) {
 			const vfsManagedDir = "/managed";
 
 			if (!config.resources) {
 				return;
 			}
 
-			// Cast to any because the .NET 10+ runtime uses an array-based
-			// resource format ({virtualPath, name, integrity, cache}[]) while
-			// the local TypeScript definitions still declare the older
-			// dictionary-based ResourceList / ResourceGroups shapes.
-			const res: any = config.resources;
+			const res = config.resources;
 
-			if (this._monoConfig.debugLevel && this._monoConfig.debugLevel > 0) {
+			if (this._debugLevel > 0) {
 				console.log("[Bootstrap] Redirecting assembly loading to VFS-based loading for image cache deduplication");
 			}
 
@@ -475,7 +432,7 @@ namespace Uno.WebAssembly.Bootstrap {
 			const mainAssemblyName = config.mainAssemblyName;
 
 			// Log pre-processing state for diagnostics (debug only)
-			if (this._monoConfig.debugLevel && this._monoConfig.debugLevel > 0) {
+			if (this._debugLevel > 0) {
 				const asmBefore = Array.isArray(res.assembly) ? res.assembly.length : typeof res.assembly;
 				const coreBefore = Array.isArray(res.coreAssembly) ? res.coreAssembly.length : typeof res.coreAssembly;
 				console.log(
@@ -496,13 +453,13 @@ namespace Uno.WebAssembly.Bootstrap {
 
 			// Helper: strip file extension from a virtualPath to get the
 			// assembly name for comparison.
-			const assemblyNameOf = (entry: any): string => {
+			const assemblyNameOf = (entry: BootResource): string => {
 				const vp: string = entry.virtualPath || entry.name || "";
 				return vp.replace(/\.(wasm|dll)$/, "");
 			};
 
 			// Returns true when an entry must remain as a bundled resource.
-			const mustKeepBundled = (entry: any): boolean => {
+			const mustKeepBundled = (entry: BootResource): boolean => {
 				const name = assemblyNameOf(entry);
 				return name === mainAssemblyName || bundledAssemblies.has(name);
 			};
@@ -512,13 +469,13 @@ namespace Uno.WebAssembly.Bootstrap {
 			// source is not an array (e.g. older dictionary format) so the
 			// caller can leave the original value untouched.
 			const moveArrayToVfs = (
-				source: any,
+				source: ResourceList,
 				vfsDir: string,
-				keepPredicate?: (entry: any) => boolean,
+				keepPredicate?: (entry: BootResource) => boolean,
 				namePrefix?: string
-			): any[] | undefined => {
+			): BootResource[] | undefined => {
 				if (!Array.isArray(res.vfs)) {
-					if (this._monoConfig.debugLevel && this._monoConfig.debugLevel > 0) {
+					if (this._debugLevel > 0) {
 						console.warn(
 							`[Bootstrap] VFS redirect: skipping transformation because resources.vfs is not array-based`);
 					}
@@ -526,7 +483,7 @@ namespace Uno.WebAssembly.Bootstrap {
 				}
 
 				if (!Array.isArray(source)) {
-					if (source && this._monoConfig.debugLevel && this._monoConfig.debugLevel > 0) {
+					if (source && this._debugLevel > 0) {
 						console.warn(
 							`[Bootstrap] VFS redirect: skipping non-array resource section` +
 							` (type: ${typeof source})`);
@@ -534,7 +491,7 @@ namespace Uno.WebAssembly.Bootstrap {
 					return undefined;
 				}
 
-				const kept: any[] = [];
+				const kept: BootResource[] = [];
 				for (const entry of source) {
 					if (keepPredicate && keepPredicate(entry)) {
 						kept.push(entry);
@@ -606,7 +563,7 @@ namespace Uno.WebAssembly.Bootstrap {
 				}
 			}
 
-			if (this._monoConfig.debugLevel && this._monoConfig.debugLevel > 0) {
+			if (this._debugLevel > 0) {
 				const vfsCount = Array.isArray(res.vfs) ? res.vfs.length : 0;
 				const asmIsArray = Array.isArray(res.assembly);
 				const coreIsArray = Array.isArray(res.coreAssembly);
@@ -636,7 +593,6 @@ namespace Uno.WebAssembly.Bootstrap {
 		private async mainInit(): Promise<void> {
 			try {
 				this.attachDebuggerHotkey();
-
 				await this.setupHotReload();
 
 				if (this._hotReloadSupport) {
@@ -647,7 +603,7 @@ namespace Uno.WebAssembly.Bootstrap {
 					await this._logProfiler.postInitializeLogProfiler();
 				}
 
-				this._runMain(this._unoConfig.uno_main, []);
+				this._runMain(this._unoConfig.uno_main, []).catch(error => console.error(error));
 
 				this.scheduleInitializePWA();
 
@@ -668,58 +624,14 @@ namespace Uno.WebAssembly.Bootstrap {
 			}
 		}
 
-		private initializeProgressEstimation() {
-			if (this._monoConfig && this._monoConfig.assets && Array.isArray(this._monoConfig.assets)) {
-				const assets = this._monoConfig.assets;
-
-				// Analyze asset types to better estimate final total
-				let assemblyCount = 0;
-				let resourceCount = 0;
-				let pdbCount = 0;
-				let otherCount = 0;
-
-				for (const asset of assets) {
-					switch (asset.behavior) {
-						case 'assembly':
-							assemblyCount++;
-							break;
-						case 'resource':
-							resourceCount++;
-							break;
-						case 'pdb':
-							pdbCount++;
-							break;
-						default:
-							otherCount++;
-					}
-				}
-
-				// Estimate final total based on asset analysis
-				// Assemblies often trigger dependency loading, so multiply by dependency factor
-				this._estimatedFinalTotal = Math.floor(
-					assemblyCount * Bootstrapper.ASSEMBLY_DEPENDENCY_MULTIPLIER +
-					resourceCount +
-					pdbCount +
-					otherCount
-				);
-
-				// Set initial target conservatively - start at 20% of estimated final
-				const initialTargetFromEstimate = this._estimatedFinalTotal * 0.2;
-				this._currentTargetProgress = Math.max(
-					Bootstrapper.MINIMUM_INITIAL_TARGET,
-					Math.min(initialTargetFromEstimate, 50) // Cap at 50% to avoid overcommitting
-				);
-
-				if (this._monoConfig.debugLevel && this._monoConfig.debugLevel > 0) {
-					console.log(`Progress estimation: ${assets.length} initial assets ` +
-						`(assemblies: ${assemblyCount}, resources: ${resourceCount}), ` +
-						`estimated final: ${this._estimatedFinalTotal}, ` +
-						`initial target: ${this._currentTargetProgress.toFixed(1)}%`);
-				}
-			} else {
-				this._estimatedFinalTotal = 100;
-				this._currentTargetProgress = Bootstrapper.MINIMUM_INITIAL_TARGET;
-			}
+		private initializeProgressEstimation(resources?: ResourceGroups) {
+			const count = (group?: ResourceGroups["vfs"]) => group ? Object.keys(group).length : 0;
+			const assemblies = count(resources?.assembly) + count(resources?.coreAssembly);
+			const satellites = Object.values(resources?.satelliteResources ?? {}).reduce((sum, group) => sum + count(group), 0);
+			this._estimatedFinalTotal = Math.floor(assemblies * Bootstrapper.ASSEMBLY_DEPENDENCY_MULTIPLIER +
+				satellites + count(resources?.pdb) + count(resources?.corePdb) + count(resources?.vfs) +
+				count(resources?.icu) + count(resources?.wasmNative)) || 100;
+			this._currentTargetProgress = Math.max(Bootstrapper.MINIMUM_INITIAL_TARGET, Math.min(this._estimatedFinalTotal * 0.2, 50));
 
 			this._previousTotalResources = 0;
 			this._lastProgressTimestamp = Date.now();
@@ -728,6 +640,11 @@ namespace Uno.WebAssembly.Bootstrap {
 		}
 
 		private reportDownloadResourceProgress(resourcesLoaded: number, totalResources: number) {
+			if (!this.progress) {
+				return;
+			}
+
+			const traceProgress = this._debugLevel > 0;
 			this.progress.max = 100;
 			const now = Date.now();
 
@@ -758,7 +675,7 @@ namespace Uno.WebAssembly.Bootstrap {
 
 				this._previousTotalResources = totalResources;
 
-				if (this._monoConfig.debugLevel && this._monoConfig.debugLevel > 0) {
+				if (traceProgress) {
 					console.log(`Total increased to ${totalResources}, ` +
 						`target advanced to ${this._currentTargetProgress.toFixed(1)}%`);
 				}
@@ -787,7 +704,7 @@ namespace Uno.WebAssembly.Bootstrap {
 						);
 						velocityAdjustment = advanceAmount;
 
-						if (this._monoConfig.debugLevel && this._monoConfig.debugLevel > 0 && velocityAdjustment > 0) {
+						if (traceProgress && velocityAdjustment > 0) {
 							console.log(`Velocity adjustment: +${velocityAdjustment.toFixed(1)}%, ` +
 								`load rate: ${loadRate.toFixed(2)} res/s`);
 						}
@@ -829,7 +746,7 @@ namespace Uno.WebAssembly.Bootstrap {
 			this._lastReportedValue = newValue;
 			this._lastProgressTimestamp = now;
 
-			if (this._monoConfig.debugLevel && this._monoConfig.debugLevel > 0) {
+			if (traceProgress) {
 				console.log(`Progress: ${newValue.toFixed(1)}% ` +
 					`(${resourcesLoaded}/${totalResources} resources, ` +
 					`target: ${this._currentTargetProgress.toFixed(1)}%)`);
@@ -968,11 +885,7 @@ namespace Uno.WebAssembly.Bootstrap {
 				});
 			}
 			else {
-				// Reschedule the intialization to that the runtime can
-				// properly initialize and exit `m.default` to provide dotnetRuntime.runMain
-				setTimeout(() => {
-					this.mainInit();
-				}, 0);
+				this.mainInit();
 			}
 		}
 
@@ -1001,8 +914,6 @@ namespace Uno.WebAssembly.Bootstrap {
 		private attachDebuggerHotkey() {
 			if (Bootstrapper.ENVIRONMENT_IS_WEB) {
 
-				let loadAssemblyUrls = this._monoConfig.assets.map(a => a.name);
-
 				//
 				// Imported from https://github.com/aspnet/Blazor/tree/release/0.7.0
 				//
@@ -1012,9 +923,6 @@ namespace Uno.WebAssembly.Bootstrap {
 
 				this._currentBrowserIsChrome = (<any>window).chrome
 					&& navigator.userAgent.indexOf("Edge") < 0; // Edge pretends to be Chrome
-
-				this._hasReferencedPdbs = loadAssemblyUrls
-					.some(function (url) { return /\.pdb$/.test(url); });
 
 				// Use the combination shift+alt+D because it isn't used by the major browsers
 				// for anything else by default
