@@ -1,5 +1,5 @@
 ﻿const puppeteer = require('puppeteer');
-const path = require("path");
+const assert = require("assert").strict;
 
 function delay(time) {
 	return new Promise(function (resolve) {
@@ -15,12 +15,28 @@ function delay(time) {
 	});
 	const page = await browser.newPage();
 
+	let mainThread: string;
+	let workerThread: string;
+	const callbackThreads: string[] = [];
 	page.on('console', msg => {
-		console.log('BROWSER LOG:', msg.text());
+		const text = msg.text();
+		console.log('BROWSER LOG:', text);
+		const main = /^TID: (\d+)$/.exec(text);
+		const worker = /^Starting thread \[tid:(\d+)\]$/.exec(text);
+		const callback = /^\[tid:(\d+)\]: MainThreadCallback$/.exec(text);
+		if (main) {
+			mainThread = main[1];
+		}
+		if (worker) {
+			workerThread = worker[1];
+		}
+		if (callback) {
+			callbackThreads.push(callback[1]);
+		}
 	});
 	page.on('requestfailed', err => console.error('BROWSER-REQUEST-FAILED:', err))
 
-	await page.goto("http://localhost:8000/");
+	await page.goto(process.env.BOOTSTRAP_TEST_RUNNER_URL || "http://localhost:8000/");
 
 	let value: string = null;
 
@@ -61,5 +77,8 @@ function delay(time) {
 		console.log(`Invalid results got ${value}, expected ${expected}`);
 		process.exit(1);
 	}
+
+	assert.ok(mainThread && workerThread && mainThread !== workerThread, "Expected distinct main and background threads");
+	assert.deepEqual(callbackThreads, Array(6).fill(mainThread), "Expected all six callbacks on the main thread");
 })();
 

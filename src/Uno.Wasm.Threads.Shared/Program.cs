@@ -16,112 +16,78 @@
 // ******************************************************************
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Reactive.Concurrency;
-using System.Reactive.Linq;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.JavaScript;
+using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using WebAssembly;
 
 namespace Uno.Wasm.Sample
 { 
+    [SupportedOSPlatform("browser")]
     public static partial class Program
     {
-		private static ManualResetEvent _event = new ManualResetEvent(false);
-		private static object _gate = new object();
-		private static List<string> _messages = new List<string>();
-		private static bool _mainThreadInvoked = false;
-		private static Timer _timer;
+		private static int _mainThreadId;
+		private static bool _mainThreadInvoked;
 
-		static void Main()
+		static async Task Main()
 		{
 			var runtimeMode = Environment.GetEnvironmentVariable("UNO_BOOTSTRAP_MONO_RUNTIME_MODE");
 			Console.WriteLine($"Runtime Version: " + RuntimeInformation.FrameworkDescription);
 			Console.WriteLine($"Runtime Mode: " + runtimeMode);
-			Console.WriteLine($"TID: {Thread.CurrentThread.ManagedThreadId}");
+			_mainThreadId = Environment.CurrentManagedThreadId;
+			Console.WriteLine($"TID: {_mainThreadId}");
 
 			Runtime.InvokeJS("Interop.appendResult('Startup')");
 
-			Run();
-
-			_timer = new Timer(OnTick);
-			_timer.Change(TimeSpan.FromSeconds(.1), TimeSpan.FromSeconds(.1));
+			var mainThreadScheduler = TaskScheduler.FromCurrentSynchronizationContext();
+			var count = await Task.Run(() => Run(mainThreadScheduler));
+			var result = $"Done {count} results (_mainThreadInvoked:{_mainThreadInvoked})";
+			Runtime.InvokeJS($"Interop.appendResult('{result}')");
+			Console.WriteLine($"[tid:{Environment.CurrentManagedThreadId}]: {result}");
 		}
 
-		private static void OnTick(object state)
-		{
-			if (_event.WaitOne(10) && _mainThreadInvoked)
-			{
-				var r = $"Done {_messages.Count} results (_mainThreadInvoked:{_mainThreadInvoked})";
-				Runtime.InvokeJS($"Interop.appendResult('{r}')");
-				Console.WriteLine($"[tid:{Thread.CurrentThread.ManagedThreadId}]: {r}");
-				_timer.Dispose();
-			}
-			else
-			{
-				Console.WriteLine($"Working... (_mainThreadInvoked: {_mainThreadInvoked})");
-			}
-		}
+		[JSImport("globalThis.DotNet.invokeOnMainThread")]
+		private static partial Task InvokeOnMainThreadAsync();
 
 		[JSExport]
-		public static void MainThreadCallback()
+		public static Task MainThreadCallback()
 		{
-			Console.WriteLine($"[tid:{Thread.CurrentThread.ManagedThreadId}]: MainThreadCallback");
+			if (Environment.CurrentManagedThreadId != _mainThreadId)
+			{
+				throw new InvalidOperationException("The callback did not run on the managed main thread.");
+			}
+
+			Console.WriteLine($"[tid:{Environment.CurrentManagedThreadId}]: MainThreadCallback");
 			_mainThreadInvoked = true;
+			return Task.CompletedTask;
 		}
 
-		private static async Task Run()
+		private static async Task<int> Run(TaskScheduler mainThreadScheduler)
 		{
-			int counter = 0;
-			var tcs = new TaskCompletionSource<bool>();
+			var workerThreadId = Environment.CurrentManagedThreadId;
+			Console.WriteLine($"Starting thread [tid:{workerThreadId}]");
 
-			void logMessage(string message)
+			Task RequestCallback()
 			{
-				int index = Interlocked.Increment(ref counter);
-				lock (_gate)
+				return Task.Factory.StartNew(InvokeOnMainThreadAsync, CancellationToken.None,
+					TaskCreationOptions.None, mainThreadScheduler).Unwrap();
+			}
+
+			var messages = new List<string>();
+			await RequestCallback();
+			for (int i = 0; i < 10_000; i++)
+			{
+				messages.Add($"[tid:{workerThreadId}]: {i + 1} / thread1: {i}");
+				if (i % 2_000 == 0)
 				{
-					_messages.Add($"[tid:{Thread.CurrentThread.ManagedThreadId}]: {index} / {message}");
+					await RequestCallback();
 				}
 			}
 
-			void DoWork(string name)
-			{
-				for (int i = 0; i < 10000; i++) {
-					logMessage($"{name}: {i}");
-
-					if ((i % 2000) == 0)
-					{
-						WebAssembly.JSInterop.InternalCalls.InvokeOnMainThread();
-					}
-				}
-			}
-
-			new Thread(_ =>
-			{
-				Console.WriteLine($"Starting thread [tid:{Thread.CurrentThread.ManagedThreadId}]");
-
-				WebAssembly.JSInterop.InternalCalls.InvokeOnMainThread();
-
-				DoWork("thread1");
-				tcs.TrySetResult(true);
-				Console.WriteLine($"Stopping thread [tid:{Thread.CurrentThread.ManagedThreadId}]");
-			}).Start();
-
-			await tcs.Task;
-
-			_event.Set();
+			Console.WriteLine($"Stopping thread [tid:{workerThreadId}]");
+			return messages.Count;
 		}
-	}
-}
-
-namespace WebAssembly.JSInterop
-{
-	public static class InternalCalls
-	{
-		[MethodImplAttribute(MethodImplOptions.InternalCall)]
-		public static extern void InvokeOnMainThread();
 	}
 }
