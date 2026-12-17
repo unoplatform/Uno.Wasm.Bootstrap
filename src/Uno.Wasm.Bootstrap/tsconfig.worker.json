@@ -12,6 +12,8 @@
   },
   "compileOnSave": false,
   "files": [
+    "ts/types/dotnet/index.d.ts",
+    "ts/types/dotnet/mono.d.ts",
     "ts/Uno/WebAssembly/UnoConfig.ts",
     "ts/Uno/WebAssembly/EmscriptenMemoryProfilerSupport.ts",
     "ts/Uno/WebAssembly/WorkerBootstrapper.ts",

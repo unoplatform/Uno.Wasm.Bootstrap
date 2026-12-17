@@ -21,13 +21,14 @@ using System.Reactive.Concurrency;
 using System.Reactive.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.JavaScript;
 using System.Threading;
 using System.Threading.Tasks;
 using WebAssembly;
 
 namespace Uno.Wasm.Sample
 { 
-    public static class Program
+    public static partial class Program
     {
 		private static ManualResetEvent _event = new ManualResetEvent(false);
 		private static object _gate = new object();
@@ -65,6 +66,7 @@ namespace Uno.Wasm.Sample
 			}
 		}
 
+		[JSExport]
 		public static void MainThreadCallback()
 		{
 			Console.WriteLine($"[tid:{Thread.CurrentThread.ManagedThreadId}]: MainThreadCallback");

@@ -46,8 +46,16 @@ async function load(browser, url, cookies = []) {
 	// A publish layout change must not silently turn this into a happy-path test
 	const modes = new Set(Object.values(log.faults));
 	const missing = ["reset", "stall", "503"].filter(m => !modes.has(m));
+	const retriedRuntimeModule = log.runtimeModuleRetries.length > 0;
 	if (missing.length) {
 		console.log(`FAIL: no fault injected for: ${missing.join(", ")}`);
+	}
+	if (!retriedRuntimeModule) {
+		console.log("FAIL: no successful request for the runtime JavaScript module at a retry URL after its 503");
+	} else {
+		console.log(`OK: retried the runtime JavaScript module: ${log.runtimeModuleRetries.join(", ")}`);
+	}
+	if (missing.length || !retriedRuntimeModule) {
 		await browser.close();
 		process.exit(1);
 	}

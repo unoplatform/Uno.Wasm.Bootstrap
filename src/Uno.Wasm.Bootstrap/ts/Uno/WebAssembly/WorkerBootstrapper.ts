@@ -15,47 +15,10 @@ namespace Uno.WebAssembly.Bootstrap {
 
 				const frameworkPath = basePath + '_framework/';
 
-				const dotnetModule: any = await import(frameworkPath + config.dotnet_js_filename);
+				const { dotnet }: ModuleAPI = await import(frameworkPath + config.dotnet_js_filename);
+				const dotnetRuntime = await WorkerBootstrapper.createRuntime(dotnet, config);
 
-				// When the log profiler is enabled, wrap Emscripten's Module.out to
-			// suppress "log-profiler not called (0x...)" printf spam from Mono's
-			// prof_jit_done (log.c). See Bootstrapper.ts for full explanation.
-			const workerLogProfilerEnabled = config.environmentVariables?.["UNO_BOOTSTRAP_LOG_PROFILER_OPTIONS"];
-			const workerModuleConfig: any = {};
-			if (workerLogProfilerEnabled) {
-				const defaultOut = console.log.bind(console);
-				workerModuleConfig.out = (message: string) => {
-					if (typeof message === "string" && (
-						message.startsWith("log-profiler not called") ||
-						message.startsWith("log-profiler | taking heapshot") ||
-						message.startsWith("take-heapshot-method:"))) {
-						return;
-					}
-					defaultOut(message);
-				};
-			}
-
-			dotnetModule.dotnet
-					.withModuleConfig(workerModuleConfig)
-					.withRuntimeOptions(config.uno_runtime_options || [])
-					.withConfig({ loadAllSatelliteResources: config.uno_load_all_satellite_resources });
-
-				const dotnetRuntime = await dotnetModule.default(
-					(_context: any) => {
-						return {
-							disableDotnet6Compatibility: false,
-							configSrc: <string>undefined,
-							baseUrl: config.uno_app_base,
-							mainScriptPath: '_framework/' + config.dotnet_js_filename,
-							onConfigLoaded: (monoConfig: any) => {
-								WorkerBootstrapper.configLoaded(config, monoConfig);
-							},
-							onDotnetReady: () => { },
-							exports: ["FS"].concat(config.emcc_exported_runtime_methods || []),
-						};
-					}
-				);
-
+				Object.assign(dotnetRuntime.Module, { getAssemblyExports: dotnetRuntime.getAssemblyExports });
 				(<any>globalThis).Module = dotnetRuntime.Module;
 				(<any>globalThis).config = config;
 
@@ -107,40 +70,38 @@ namespace Uno.WebAssembly.Bootstrap {
 			}
 		}
 
-		private static configLoaded(config: UnoConfig, monoConfig: any): void {
-			// Propagate environment variables from uno-config.js to the mono runtime
-			if (config.environmentVariables) {
-				for (let key in config.environmentVariables) {
-					if (config.environmentVariables.hasOwnProperty(key)) {
-						monoConfig.environmentVariables[key] = config.environmentVariables[key];
-					}
-				}
-			}
-
-			// Enable log profiler if configured
-			var logProfilerConfig = config.environmentVariables
-				? config.environmentVariables["UNO_BOOTSTRAP_LOG_PROFILER_OPTIONS"]
-				: null;
-
+		private static createRuntime(dotnet: DotnetHostBuilder, config: UnoConfig): Promise<RuntimeAPI> {
+			const runtimeConfig: LoaderConfig = { loadAllSatelliteResources: config.uno_load_all_satellite_resources };
+			const logProfilerConfig = config.environmentVariables?.["UNO_BOOTSTRAP_LOG_PROFILER_OPTIONS"];
 			if (logProfilerConfig) {
-				monoConfig.logProfilerOptions = {
+				runtimeConfig.logProfilerOptions = {
 					configuration: logProfilerConfig,
-					// takeHeapshot is required by the .NET runtime assert in profiler.ts.
-					// In interpreter mode this registers a JIT-done callback that never
-					// matches (methods aren't JIT'd), producing "log-profiler not called"
-					// printf spam — suppressed via the Module.out filter installed in
-					// bootstrap() before dotnet.create().
 					takeHeapshot: "Uno.LogProfilerSupport:FlushProfile"
 				};
+				const print = console.log.bind(console);
+				if (!dotnet.withModuleConfig) {
+					throw new Error("This .NET loader does not support Mono log profiler module configuration.");
+				}
+				dotnet = dotnet.withModuleConfig({
+					out: message => {
+						if (!/^(log-profiler not called|log-profiler \| taking heapshot|take-heapshot-method:)/.test(message)) {
+							print(message);
+						}
+					}
+				});
 			}
-
-			// Enable AOT profiler if configured
 			if (config.generate_aot_profile) {
-				monoConfig.aotProfilerOptions = {
+				runtimeConfig.aotProfilerOptions = {
 					writeAt: "Uno.AotProfilerSupport::StopProfile",
 					sendTo: "System.Runtime.InteropServices.JavaScript.JavaScriptExports::DumpAotProfileData"
 				};
 			}
+			if (config.uno_runtime_options?.length) {
+				runtimeConfig.runtimeOptions = config.uno_runtime_options;
+			}
+			return dotnet.withEnvironmentVariables(config.environmentVariables ?? {})
+				.withConfig(runtimeConfig)
+				.create();
 		}
 
 		private static async loadConfig(basePath: string): Promise<UnoConfig> {

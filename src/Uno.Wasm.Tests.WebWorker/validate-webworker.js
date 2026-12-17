@@ -6,7 +6,7 @@
  * the .NET runtime and post messages, then verifies:
  *
  *   1. The page loads successfully.
- *   2. The worker posts a 'dotnet-ready' message (app Main ran).
+ *   2. The worker posts 'uno-worker-ready' before 'dotnet-ready' (app Main ran).
  *   3. The #results element contains the expected message.
  *   4. No page errors occurred.
  *
@@ -46,13 +46,20 @@ function assert(condition, message) {
 
         var page = await browser.newPage();
 
+        await page.evaluateOnNewDocument(() => {
+            globalThis.workerMessages = [];
+            globalThis.Worker = class extends Worker {
+                constructor(...args) {
+                    super(...args);
+                    this.addEventListener("message", event => globalThis.workerMessages.push(event.data?.type));
+                }
+            };
+        });
+
         // Collect console messages and page errors for diagnostics
-        var consoleLogs = [];
         var pageErrors = [];
         page.on("console", function (msg) {
-            var text = msg.text();
-            consoleLogs.push(text);
-            console.log("BROWSER: " + text);
+            console.log("BROWSER: " + msg.text());
         });
         page.on("pageerror", function (err) {
             var text = err.message || err.toString();
@@ -110,20 +117,16 @@ function assert(condition, message) {
         );
 
         // =================================================================
-        // Test 3: Console shows expected messages
+        // Test 3: The runtime-ready message precedes managed Main
         // =================================================================
-        console.log("\n=== Test 3: Console shows expected messages ===");
+        console.log("\n=== Test 3: Worker startup message order ===");
 
-        var hasWorkerReady = consoleLogs.some(function (line) {
-            return line.indexOf("Worker") !== -1 && line.indexOf("runtime initialized") !== -1
-                || line.indexOf("Worker ready") !== -1
-                || line.indexOf("dotnet-ready") !== -1
-                || line.indexOf(".NET runtime initialized") !== -1;
-        });
-
+        var messages = await page.evaluate(() => globalThis.workerMessages);
+        var runtimeReady = messages.indexOf("uno-worker-ready");
+        var managedReady = messages.indexOf("dotnet-ready");
         assert(
-            hasWorkerReady,
-            "Console shows worker initialization messages"
+            runtimeReady >= 0 && managedReady > runtimeReady,
+            "Worker posts uno-worker-ready before dotnet-ready (received: " + (messages.join(", ") || "none") + ")"
         );
 
         // =================================================================

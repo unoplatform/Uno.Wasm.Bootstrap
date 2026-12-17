@@ -10,9 +10,11 @@ var Interop = {
     }
 };
 
+let threadExports;
 var DotNet = {
-    invokeOnMainThread: function (str) {
-        let getApplyUpdateCapabilitiesMethod = BINDING.bind_static_method("[Uno.Wasm.Threads] Uno.Wasm.Sample.Program:MainThreadCallback");
-        getApplyUpdateCapabilitiesMethod();
+    invokeOnMainThread: function () {
+        threadExports ??= Module.getAssemblyExports("Uno.Wasm.Threads");
+        threadExports.then(exports => exports.Uno.Wasm.Sample.Program.MainThreadCallback())
+            .catch(error => console.error("Could not invoke the managed main thread callback.", error));
     }
-}
+};

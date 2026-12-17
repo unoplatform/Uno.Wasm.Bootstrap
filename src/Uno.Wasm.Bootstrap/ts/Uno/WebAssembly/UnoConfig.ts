@@ -35,7 +35,7 @@
 
 		uno_runtime_options?: string[];
 
-		uno_load_all_satellite_resources?: string[];
+		uno_load_all_satellite_resources?: boolean;
 
 		enable_memory_profiler?: boolean;
 
