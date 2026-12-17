@@ -25,6 +25,9 @@ Use this file as an example:
 Providing additional JS files is done through the inclusion of `EmbeddedResource`  msbuild item  files, in a project folder named `WasmScripts`.
 Files are processed as embedded resources to allow for libraries to provide javascript files.
 
+To replace a library script, embed a project file in `WasmScripts` with the same
+deployed path. Only the project replacement is published at that path.
+
 ## Support for additional CSS files
 
 Additional CSS files are supported through the inclusion of `EmbeddedResource`  msbuild item files, in a project folder named `WasmCSS`.

@@ -6,6 +6,27 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Uno.Wasm.Sample.Library\Uno.Wasm.Sample.Library.csproj" />
+    <EmbeddedResource Include="WasmScripts\script-override.js" />
+  </ItemGroup>
+
   <Import Project="..\Uno.Wasm.Bootstrap\build\Uno.Wasm.Bootstrap.props" />
   <Import Project="..\Uno.Wasm.Bootstrap\build\Uno.Wasm.Bootstrap.targets" />
+
+  <Target Name="ValidatePublishedScriptOverride" AfterTargets="Publish">
+    <PropertyGroup>
+      <_PublishedOverride>$(PublishDir)wwwroot/$(WasmShellOutputPackagePath)/script-override.js</_PublishedOverride>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_PublishedOverride)')"
+           Text="The published package is missing script-override.js." />
+    <GetFileHash Files="$(_PublishedOverride)">
+      <Output TaskParameter="Hash" PropertyName="_PublishedOverrideHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(MSBuildProjectDirectory)/WasmScripts/script-override.js">
+      <Output TaskParameter="Hash" PropertyName="_ProjectOverrideHash" />
+    </GetFileHash>
+    <Error Condition="'$(_PublishedOverrideHash)' != '$(_ProjectOverrideHash)'"
+           Text="The published script must contain the project replacement, not the library script." />
+  </Target>
 </Project>
