@@ -18,6 +18,9 @@
   <Import Project="..\Uno.Wasm.Bootstrap\build\Uno.Wasm.Bootstrap.targets" />
 
   <ItemGroup>
+    <WasmShellMonoEnvironment Include="UNO_TEST_ENV_OVERRIDE" Value="host-uno" />
+    <WasmEnvironmentVariable Include="UNO_TEST_ENV_OVERRIDE" Value="host-sdk" />
+
     <ProjectReference Include="..\Uno.Wasm.Bootstrap\Uno.Wasm.Bootstrap.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
       <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>

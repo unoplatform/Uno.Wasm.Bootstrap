@@ -8,6 +8,12 @@ public static partial class Program
 	{
 		Console.WriteLine("Host: Starting WebWorker host application.");
 
+		var overrideValue = Environment.GetEnvironmentVariable("UNO_TEST_ENV_OVERRIDE");
+		if (overrideValue != "host-uno")
+		{
+			throw new InvalidOperationException($"Expected host Uno environment value 'host-uno', got '{overrideValue}'.");
+		}
+
 		// Create the worker and set up message handling.
 		// The worker is published inside the host's hashed package folder so
 		// the URL is implicitly versioned by the host's content hash:

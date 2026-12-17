@@ -43,4 +43,12 @@
 
 		uno_vfs_framework_assembly_load_cleanup?: boolean;
 	}
+
+	export function applyUnoEnvironmentVariables(runtimeConfig: LoaderConfig, unoConfig: UnoConfig): void {
+		// Apply after the boot config loads so Uno's values keep precedence over SDK values.
+		runtimeConfig.environmentVariables = {
+			...runtimeConfig.environmentVariables,
+			...unoConfig.environmentVariables,
+		};
+	}
 }

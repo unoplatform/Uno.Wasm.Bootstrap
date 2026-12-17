@@ -72,6 +72,14 @@ namespace Uno.WebAssembly.Bootstrap {
 
 		private static createRuntime(dotnet: DotnetHostBuilder, config: UnoConfig): Promise<RuntimeAPI> {
 			const runtimeConfig: LoaderConfig = { loadAllSatelliteResources: config.uno_load_all_satellite_resources };
+			const moduleConfig: DotnetModuleConfig = {};
+			const onConfigLoaded = (loadedConfig: LoaderConfig) => applyUnoEnvironmentVariables(loadedConfig, config);
+			if (dotnet.withConfigLoaded) {
+				dotnet = dotnet.withConfigLoaded(onConfigLoaded);
+			} else {
+				moduleConfig.onConfigLoaded = onConfigLoaded;
+			}
+
 			const logProfilerConfig = config.environmentVariables?.["UNO_BOOTSTRAP_LOG_PROFILER_OPTIONS"];
 			if (logProfilerConfig) {
 				runtimeConfig.logProfilerOptions = {
@@ -79,16 +87,11 @@ namespace Uno.WebAssembly.Bootstrap {
 					takeHeapshot: "Uno.LogProfilerSupport:FlushProfile"
 				};
 				const print = console.log.bind(console);
-				if (!dotnet.withModuleConfig) {
-					throw new Error("This .NET loader does not support Mono log profiler module configuration.");
-				}
-				dotnet = dotnet.withModuleConfig({
-					out: message => {
-						if (!/^(log-profiler not called|log-profiler \| taking heapshot|take-heapshot-method:)/.test(message)) {
-							print(message);
-						}
+				moduleConfig.out = message => {
+					if (!/^(log-profiler not called|log-profiler \| taking heapshot|take-heapshot-method:)/.test(message)) {
+						print(message);
 					}
-				});
+				};
 			}
 			if (config.generate_aot_profile) {
 				runtimeConfig.aotProfilerOptions = {
@@ -99,9 +102,13 @@ namespace Uno.WebAssembly.Bootstrap {
 			if (config.uno_runtime_options?.length) {
 				runtimeConfig.runtimeOptions = config.uno_runtime_options;
 			}
-			return dotnet.withEnvironmentVariables(config.environmentVariables ?? {})
-				.withConfig(runtimeConfig)
-				.create();
+			if (Object.keys(moduleConfig).length > 0) {
+				if (!dotnet.withModuleConfig) {
+					throw new Error("This .NET loader does not support the required module configuration.");
+				}
+				dotnet = dotnet.withModuleConfig(moduleConfig);
+			}
+			return dotnet.withConfig(runtimeConfig).create();
 		}
 
 		private static async loadConfig(basePath: string): Promise<UnoConfig> {

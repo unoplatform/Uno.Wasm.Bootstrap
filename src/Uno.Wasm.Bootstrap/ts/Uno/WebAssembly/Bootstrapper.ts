@@ -177,7 +177,6 @@ namespace Uno.WebAssembly.Bootstrap {
 				loadAllSatelliteResources: config.uno_load_all_satellite_resources,
 				...(config.uno_runtime_options?.length ? { runtimeOptions: config.uno_runtime_options } : {}),
 			})
-				.withEnvironmentVariables(config.environmentVariables ?? {})
 				.withResourceLoader((type, name, defaultUri, integrity) =>
 					ResourceLoader.loadBootResource(type, name, defaultUri, integrity))
 				.create();
@@ -309,6 +308,7 @@ namespace Uno.WebAssembly.Bootstrap {
 		}
 
 		private configLoaded(config: LoaderConfig) {
+			applyUnoEnvironmentVariables(config, this._unoConfig);
 			this._debugLevel = config.debugLevel ?? 0;
 			this._hasReferencedPdbs = [config.resources?.pdb, config.resources?.corePdb]
 				.some(group => group && Object.keys(group).length > 0);

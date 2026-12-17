@@ -14,6 +14,10 @@
   <Import Project="..\Uno.Wasm.Bootstrap\build\Uno.Wasm.Bootstrap.targets" />
 
   <ItemGroup>
+    <WasmShellMonoEnvironment Include="UNO_TEST_ENV_OVERRIDE" Value="worker-uno" />
+    <WasmEnvironmentVariable Include="UNO_TEST_ENV_OVERRIDE" Value="worker-sdk" />
+    <WasmEnvironmentVariable Include="UNO_TEST_ENV_SDK_ONLY" Value="sdk-only" />
+
     <ProjectReference Include="..\Uno.Wasm.Bootstrap\Uno.Wasm.Bootstrap.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
       <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
